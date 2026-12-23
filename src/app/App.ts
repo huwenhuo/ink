@@ -22,6 +22,8 @@ import { BboxIndex } from '../core/view/bboxes';
 import { Overlay } from '../core/view/Overlay';
 import { Stage } from '../core/view/Stage';
 import { Viewport } from '../core/view/Viewport';
+import { CommandBar } from '../ui/CommandBar';
+import { EditPanel } from '../ui/EditPanel';
 import { ElementTree } from '../ui/ElementTree';
 
 export class App {
@@ -35,6 +37,7 @@ export class App {
   private bboxIndex: BboxIndex;
   private tool: SelectTool;
   private tree: ElementTree;
+  private cmdBar: CommandBar;
 
   private hint: HTMLElement;
   private zoomLabel: HTMLElement;
@@ -69,6 +72,61 @@ export class App {
     });
 
     this.tree = new ElementTree(document.getElementById('tree-panel')!, this.selection);
+    new EditPanel(document.getElementById('edit-panel')!, this.selection);
+    this.cmdBar = new CommandBar({
+      fit: () => this.fit(),
+      zoom: (factor) => {
+        const { width, height } = this.stage.stageSize;
+        this.viewport.zoomCenter(width, height, factor);
+      },
+      setZoomPercent: (percent) => {
+        const target = percent / 100;
+        const factor = target / this.viewport.state.scale;
+        const { width, height } = this.stage.stageSize;
+        this.viewport.zoomCenter(width, height, factor);
+      },
+      undo: () => this.undoRedo(true),
+      redo: () => this.undoRedo(false),
+      del: () => {
+        const ctx = this.structureCtx();
+        if (ctx) deleteSelection(ctx);
+      },
+      duplicate: () => {
+        const ctx = this.structureCtx();
+        if (ctx) duplicateSelection(ctx);
+      },
+      group: () => {
+        const ctx = this.structureCtx();
+        if (ctx) groupSelection(ctx);
+      },
+      ungroup: () => {
+        const ctx = this.structureCtx();
+        if (ctx) ungroupSelection(ctx);
+      },
+      raise: () => {
+        const ctx = this.structureCtx();
+        if (ctx) raiseSelection(ctx);
+      },
+      lower: () => {
+        const ctx = this.structureCtx();
+        if (ctx) lowerSelection(ctx);
+      },
+      selectAll: () => {
+        if (this.doc.isEmpty || !this.doc.viewBox) return;
+        const vb = this.doc.viewBox;
+        this.selection.set(this.bboxIndex.query({ x: vb.x, y: vb.y, width: vb.width, height: vb.height }));
+      },
+      clearSelection: () => this.selection.clear(),
+      openPath: (path) => void this.openByPath(path),
+      save: () => void this.save(),
+      status: (text) => this.setStatus(text),
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '`' && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        this.cmdBar.focus();
+      }
+    });
 
     this.wireToolbar();
     this.wirePointer();

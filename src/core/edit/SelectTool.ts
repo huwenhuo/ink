@@ -176,10 +176,13 @@ export class SelectTool extends Emitter {
   }
 
   private wire(): void {
+    const inField = (e: KeyboardEvent) =>
+      e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     window.addEventListener('keydown', (e) => {
-      if (e.key === ' ' && !this.spaceDown) {
+      if (e.key === ' ' && !inField(e) && !this.spaceDown) {
         this.spaceDown = true;
         this.deps.stage.root.style.cursor = 'grab';
+        e.preventDefault();
       }
     });
     window.addEventListener('keyup', (e) => {
