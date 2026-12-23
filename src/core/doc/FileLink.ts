@@ -5,9 +5,23 @@
  * the File System Access API (local Chrome/Edge).
  */
 
-/** /ink-api URL, resolved against the deploy base (Jupyter/OOD subpath proxies). */
+/**
+ * /ink-api URL, resolved against the deploy mount (Jupyter/OOD subpath
+ * proxies). Learned at RUNTIME from our own <script> tag — the preview
+ * server rewrites that src to the request's mount prefix, so the API base
+ * is right no matter which base dist was built with (BASE_URL is baked at
+ * build time and lies under proxies after a plain `npm run build`).
+ */
 export function apiUrl(route: string): string {
-  const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+  const src = document.querySelector<HTMLScriptElement>('script[src*="/assets/"]')?.src;
+  let base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+  if (src) {
+    try {
+      base = new URL(src, location.href).pathname.replace(/\/assets\/[^/]*$/, '');
+    } catch {
+      /* keep build-time base */
+    }
+  }
   return `${base}/ink-api/${route}`;
 }
 
