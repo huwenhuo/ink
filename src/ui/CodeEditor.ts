@@ -27,6 +27,7 @@ import {
   closeBracketsKeymap,
   completionKeymap,
   completionStatus,
+  startCompletion,
   type Completion,
   type CompletionContext,
   type CompletionResult,
@@ -103,7 +104,9 @@ export class CodeEditor {
 
   /** Completion inside an open `[@…` citation: filter keys by substring
    *  (starts-with first), accept inserts `key` plus the closing `]` when
-   *  the user hasn't typed one. */
+   *  the user hasn't typed one. The span starts AFTER the `@` — including
+   *  it would make CM's fuzzy filter match "@" against the labels and
+   *  silently drop every option. */
   private citeSource = (context: CompletionContext): CompletionResult | null => {
     const hit = context.matchBefore(/@[^\]\s]*/);
     if (!hit) return null;
@@ -121,7 +124,7 @@ export class CodeEditor {
       type: 'text',
       apply: (view: EditorView, _c: Completion, from: number, to: number) => {
         const closed = view.state.sliceDoc(to, to + 1) === ']';
-        const insert = `@${e.key}${closed ? '' : ']'}`;
+        const insert = `${e.key}${closed ? '' : ']'}`;
         view.dispatch({
           changes: { from, to, insert },
           selection: { anchor: from + insert.length },
@@ -130,7 +133,7 @@ export class CodeEditor {
       },
     }));
     if (!options.length) return null;
-    return { from: hit.from, options, validFor: /^@[^\]\s]*$/ };
+    return { from: hit.from + 1, options, validFor: /^[^\]\s]*$/ };
   };
 
   constructor(
@@ -193,6 +196,17 @@ export class CodeEditor {
           ]),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !this.silent) this.onChange();
+            // vim's insert mode tags typed text userEvent "input", but CM's
+            // activateOnTyping only wakes for "input.type" — so with vim on,
+            // typing never opens the popup. Kick the query ourselves; the
+            // cite source still decides whether anything is offerable.
+            if (
+              u.transactions.some(
+                (tr) => tr.docChanged && tr.isUserEvent('input') && !tr.isUserEvent('input.type'),
+              )
+            ) {
+              setTimeout(() => startCompletion(this.view), 0);
+            }
             const vimState = getCM(u.view)?.state?.vim as
               | { insertMode?: boolean; visualMode?: boolean }
               | undefined;
