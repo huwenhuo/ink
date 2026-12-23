@@ -312,9 +312,9 @@ export class App {
     const autoOpen = params.get('open');
     const last = localStorage.getItem('ink.lastFile');
     if (autoOpen) void this.openByPath(autoOpen);
-    else if (last) {
+    else if (last && App.RESTORABLE.test(last)) {
       void this.openByPath(last).catch(() => localStorage.removeItem('ink.lastFile'));
-    }
+    } else if (last) localStorage.removeItem('ink.lastFile'); // stale chrome file
   }
 
   openText(name: string, text: string, link: FileLink | null = null): void {
@@ -384,9 +384,15 @@ export class App {
     await this.refs.toggle();
   }
 
+  /** Only real work files get restored on reload — not app chrome like
+   *  index.html/package.json, which the file panel happily lists. */
+  private static readonly RESTORABLE = /\.(md|markdown|svg|bib)$/i;
+
   /** Open a server-side file by absolute path and watch it for changes. */
   async openByPath(path: string): Promise<void> {
-    localStorage.setItem('ink.lastFile', path.trim()); // session restore
+    const p = path.trim();
+    if (App.RESTORABLE.test(p)) localStorage.setItem('ink.lastFile', p); // session restore
+    else localStorage.removeItem('ink.lastFile');
     this.files.setActive(path.trim());
     const link = new ServerFileLink(path.trim());
     try {
