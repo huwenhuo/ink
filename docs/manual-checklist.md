@@ -18,6 +18,10 @@ Everything below runs in the browser; compile happens server-side.
    `[@Pardoll_2012]` at the caret; preview shows superscript numbers and a
    numbered References list. Type `[@nosuchkey]` → status bar warns
    `⚠ not in library: nosuchkey`.
+5b. **@ completion** — in the editor type `[@par` → popup lists library keys
+   containing "par" (author+year beside each, title on hover); Tab accepts
+   and closes the bracket; keep typing to filter. Needs the bibliography
+   loaded (status bar shows no "bibliography … not loaded" warning).
 6. **Export** — Export PDF → `tm/doc/pdf_files/report.pdf`;
    Export DOCX → `pdf_files/report.docx` (open in Word/LibreOffice:
    citations resolved, bibliography present, SVG embedded).

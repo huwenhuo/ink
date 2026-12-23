@@ -7,12 +7,42 @@
  */
 
 import { EditorState } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  drawSelection,
+  dropCursor,
+  rectangularSelection,
+  crosshairCursor,
+  highlightActiveLine,
+} from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import {
+  autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+  completionKeymap,
+  completionStatus,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+} from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import {
+  bracketMatching,
+  defaultHighlightStyle,
+  foldGutter,
+  foldKeymap,
+  HighlightStyle,
+  indentOnInput,
+  syntaxHighlighting,
+} from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { getCM, vim } from '@replit/codemirror-vim';
-import { basicSetup } from 'codemirror';
 
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.45em', fontWeight: '700', color: '#ffffff' },
@@ -41,11 +71,67 @@ const darkTheme = EditorView.theme({
   '.cm-textfield, .cm-button': { backgroundColor: '#3a3e45', color: '#d7dae0', borderColor: '#464b53' },
   '.cm-searchMatch': { backgroundColor: 'rgba(76, 141, 255, 0.35)', outline: '1px solid #4c8dff' },
   '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'rgba(76, 141, 255, 0.6)' },
+  '.cm-tooltip': { backgroundColor: '#2b2e33', color: '#d7dae0', border: '1px solid #464b53' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    fontFamily: 'ui-monospace, monospace',
+    fontSize: '12px',
+    maxHeight: '16em',
+  },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#3a4655', color: '#fff' },
+  '.cm-completionDetail': { color: '#9aa1ab', fontStyle: 'normal', marginLeft: '0.8em' },
+  '.cm-tooltip.cm-completionInfo': { backgroundColor: '#23262a', maxWidth: '26em' },
 });
+
+export interface CiteOption {
+  key: string;
+  /** shown grey after the key in the popup, e.g. "Pardoll 2012" */
+  detail: string;
+  /** shown in the side info box, e.g. the title */
+  info: string;
+}
 
 export class CodeEditor {
   readonly element: HTMLDivElement;
   readonly view: EditorView;
+  private citeOptions: CiteOption[] = [];
+
+  /** BibTeX keys offered when typing `[@partial…` (DocModule feeds this
+   *  after loading the frontmatter bibliography). */
+  setCiteOptions(list: CiteOption[]): void {
+    this.citeOptions = list;
+  }
+
+  /** Completion inside an open `[@…` citation: filter keys by substring
+   *  (starts-with first), accept inserts `key` plus the closing `]` when
+   *  the user hasn't typed one. */
+  private citeSource = (context: CompletionContext): CompletionResult | null => {
+    const hit = context.matchBefore(/@[^\]\s]*/);
+    if (!hit) return null;
+    const before = this.view.state.sliceDoc(Math.max(0, hit.from - 120), hit.from);
+    if (!/\[[^\]]*$/.test(before)) return null; // only inside [@…
+    const partial = hit.text.slice(1).toLowerCase();
+    const scored = this.citeOptions
+      .map((e) => ({ e, rank: e.key.toLowerCase().startsWith(partial) ? 0 : partial ? 1 : 0 }))
+      .filter((s) => !partial || s.e.key.toLowerCase().includes(partial))
+      .sort((a, b) => a.rank - b.rank);
+    const options: Completion[] = scored.slice(0, 150).map(({ e }) => ({
+      label: e.key,
+      detail: e.detail,
+      info: e.info,
+      type: 'text',
+      apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+        const closed = view.state.sliceDoc(to, to + 1) === ']';
+        const insert = `@${e.key}${closed ? '' : ']'}`;
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+        });
+      },
+    }));
+    if (!options.length) return null;
+    return { from: hit.from, options, validFor: /^@[^\]\s]*$/ };
+  };
 
   constructor(
     private onChange: () => void,
@@ -59,7 +145,32 @@ export class CodeEditor {
       state: EditorState.create({
         doc: '',
         extensions: [
-          basicSetup,
+          // basicSetup minus its autocompletion() — ours is cite-key only
+          lineNumbers(),
+          highlightActiveLineGutter(),
+          highlightSpecialChars(),
+          history(),
+          foldGutter(),
+          drawSelection(),
+          dropCursor(),
+          EditorState.allowMultipleSelections.of(true),
+          indentOnInput(),
+          bracketMatching(),
+          closeBrackets(),
+          rectangularSelection(),
+          crosshairCursor(),
+          highlightActiveLine(),
+          highlightSelectionMatches(),
+          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          keymap.of([
+            ...closeBracketsKeymap,
+            ...defaultKeymap,
+            ...searchKeymap,
+            ...historyKeymap,
+            ...foldKeymap,
+            ...completionKeymap,
+          ]),
+          autocompletion({ override: [this.citeSource], icons: false, defaultKeymap: false }),
           darkTheme,
           syntaxHighlighting(mdHighlight),
           markdown(),
@@ -68,7 +179,8 @@ export class CodeEditor {
             {
               key: 'Tab',
               preventDefault: true,
-              run: () => this.insertText('  '),
+              // with the cite popup open, Tab accepts it instead of indenting
+              run: () => (completionStatus(this.view.state) === 'active' ? false : this.insertText('  ')),
             },
             {
               key: 'Mod-s',

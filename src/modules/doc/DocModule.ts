@@ -238,7 +238,8 @@ pages-max: 4
 
 # Results
 
-Type prose here. Cite with [@key] — the Cite button searches your library.
+Type prose here. Cite with [@key] — typing \`@\` pops up matching keys
+from your library (Tab accepts); the Cite button searches too.
 
 Figures: ![caption](../figure/002_spider.svg){width=42% placement=left}
 puts the image beside the paragraphs that follow, resuming full width
@@ -455,6 +456,7 @@ time (relative to this doc; never edited on disk).
     this.bibKeys = new Set();
     this.bibEntries = [];
     this.citePanel.setEntries([]);
+    this.editor.setCiteOptions([]);
     const ref = frontmatterField(md, 'bibliography');
     if (!(this.link instanceof ServerFileLink) || !ref) return;
     try {
@@ -466,6 +468,13 @@ time (relative to this doc; never edited on disk).
       this.bibKeys = new Set(entries.map((e) => e.key));
       this.bibLoaded = true;
       this.citePanel.setEntries(entries);
+      this.editor.setCiteOptions(
+        entries.map((e) => ({
+          key: e.key,
+          detail: `${bibDisplayAuthor(e)} ${e.fields.year ?? ''}`.trim(),
+          info: bibDisplayTitle(e),
+        })),
+      );
       this.updateTitle();
     } catch (err) {
       this.deps.status(`bibliography "${ref}" not loaded: ${String(err)} — cite lint off`);
