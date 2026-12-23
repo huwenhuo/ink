@@ -371,3 +371,19 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
 - New-doc template + docs/manual-checklist.md (items 14–15) document the
   syntax.
 - Gate: tsc, 113/113 (6 new include tests), build; deployed :5174.
+
+## Addendum (same day): W4 word count + submission checklist, W5 TIFF export
+
+- docStats.ts (pure, 10 tests): wordCount (drops frontmatter/code/images/
+  includes/citations), wordsMax, imagePaths, buildChecklist -> rows
+  title/author/abstract/keywords/bibliography/unknown keys/word budget/
+  page budget/figure files. DocModule: Check button + docked panel
+  (figures stat-checked server-side), words in status bar.
+- ink-figure.ts: svg -> typst wrap (page sized from svg width/height or
+  viewBox; px->pt) -> pdf -> pymupdf pixmap -> PIL TIFF(LZW)/PNG with
+  embedded dpi metadata, written beside the source as <stem>_Ndpi.tif.
+  Route POST /ink-api/figure?path&dpi&fmt (roots-gated). SVG-mode TIFF
+  button in the toolbar. E2E: 002_spider -> 2400x1556 @300dpi RGB.
+  Quirks: typst image() is root-relative (use basename); margin: 0pt not
+  0; this pymupdf has no TIFF writer -> PIL.
+- Gate: tsc, 126/126, build; deployed :5174.

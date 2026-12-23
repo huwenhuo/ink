@@ -5,7 +5,7 @@
  */
 
 import { DocumentModel } from '../core/doc/DocumentModel';
-import { FsaFileLink, FileWatcher, ServerFileLink, type FileLink } from '../core/doc/FileLink';
+import { apiUrl, FsaFileLink, FileWatcher, ServerFileLink, type FileLink } from '../core/doc/FileLink';
 import { ResizeTool } from '../core/edit/ResizeTool';
 import { SelectTool } from '../core/edit/SelectTool';
 import { Selection } from '../core/edit/Selection';
@@ -445,6 +445,22 @@ export class App {
     }
   }
 
+  /** TIFF button: rasterize the open (server-side) SVG at 300 dpi. */
+  private async exportTiff(): Promise<void> {
+    if (!(this.link instanceof ServerFileLink) || !/\.svg$/i.test(this.link.path)) {
+      this.setStatus('TIFF export needs an SVG opened from the server (Open path…)');
+      return;
+    }
+    this.setStatus(`rasterizing ${this.link.label} at 300 dpi…`);
+    try {
+      const r = await fetch(`${apiUrl('figure')}?path=${encodeURIComponent(this.link.path)}&dpi=300`, { method: 'POST' });
+      const j = (await r.json()) as { ok: boolean; out?: string; errors?: string };
+      this.setStatus(j.ok ? `TIFF → ${j.out}` : `TIFF failed: ${(j.errors ?? 'unknown').slice(0, 160)}`);
+    } catch (err) {
+      this.setStatus(`TIFF failed: ${String(err)}`);
+    }
+  }
+
   fit(): void {
     if (this.doc.isEmpty) return;
     const { width, height } = this.stage.stageSize;
@@ -535,6 +551,7 @@ export class App {
     document
       .getElementById('btn-recover')!
       .addEventListener('click', () => void this.recover.convertAll());
+    document.getElementById('btn-tiff')!.addEventListener('click', () => void this.exportTiff());
     document.getElementById('btn-doc')!.addEventListener('click', () => void this.docs.newDoc());
     document.getElementById('btn-files')!.addEventListener('click', () => this.toggleFiles());
     document.getElementById('btn-refs')!.addEventListener('click', () => void this.toggleRefs());

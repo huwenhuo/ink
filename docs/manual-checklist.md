@@ -60,3 +60,10 @@ Everything below runs in the browser; compile happens server-side.
     the doc) → its text appears in the preview at that spot; the source
     file on disk is untouched. A missing target shows a red
     `INCLUDE failed` line instead of breaking the build.
+16. **Word count + Check** — status bar shows `· N words` live. Check
+    button opens the submission panel: title/author/abstract/keywords,
+    citations resolve, figure files exist, word/page budgets (frontmatter
+    `words-max:` / `pages-max:`). ✓/⚠/✗ rows; ✗ = fix before submitting.
+17. **TIFF export** — open a figure .svg (Open path…) → TIFF button →
+    `<name>_300dpi.tif` (LZW, 300-dpi metadata) next to the file.
+    Curl variants: `POST /ink-api/figure?path=…&dpi=600&fmt=png`.

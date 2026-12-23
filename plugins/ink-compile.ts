@@ -38,8 +38,8 @@ function tool(envVar: string, fallback: string): string {
 }
 
 const pandocBin = () => tool('INK_PANDOC', '~/.conda/envs/py310/bin/pandoc');
-const typstBin = () => tool('INK_TYPST', '~/repos/elisa/tools/typst-0.15.1/typst');
-const pythonBin = () => tool('INK_PY', '~/.conda/envs/py310/bin/python');
+export const typstBin = () => tool('INK_TYPST', '~/repos/elisa/tools/typst-0.15.1/typst');
+export const pythonBin = () => tool('INK_PY', '~/.conda/envs/py310/bin/python');
 
 /** `style: nature` in the leading YAML frontmatter block, else ''. */
 export function frontmatterStyle(md: string): string {
@@ -208,7 +208,7 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
 }
 
 /** Nearest allowed root containing docDir, so ../figure/ stays inside --root. */
-function compileRoot(docDir: string): string {
+export function compileRoot(docDir: string): string {
   const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)].map((r) => resolve(r));
   let best = '/';
   for (const r of roots) if (docDir === r || docDir.startsWith(r + '/')) {

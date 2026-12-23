@@ -11,6 +11,7 @@ import {
   resolveBibPath,
   type BibEntry,
 } from '../cite/parseBib';
+import { buildChecklist, imagePaths, wordCount, wordsMax, type CheckRow } from './docStats';
 
 /**
  * Document editing mode: split markdown source + live PDF preview.
@@ -78,6 +79,7 @@ export class DocModule {
   private lastPages = 0;
   private citePanel: CitePanel;
   private refsBox: HTMLDivElement;
+  private checkBox: HTMLDivElement;
   private bibEntries: BibEntry[] = [];
   private bibKeys = new Set<string>();
   private bibLoaded = false;
@@ -114,6 +116,10 @@ export class DocModule {
       this.refsBox.hidden = !this.refsBox.hidden;
       if (!this.refsBox.hidden) this.renderRefs();
     });
+    mk('Check', 'pre-submission checklist (title, citations, figures, budgets)', () => {
+      this.checkBox.hidden = !this.checkBox.hidden;
+      if (!this.checkBox.hidden) void this.renderCheck();
+    });
     mk('Preview', 'show/hide the PDF pane (remembered)', () => {
       this.setPrev(this.prevEl.hidden);
       if (!this.prevEl.hidden) void this.compile('pdf');
@@ -132,7 +138,10 @@ export class DocModule {
     this.refsBox = document.createElement('div');
     this.refsBox.className = 'doc-refs';
     this.refsBox.hidden = true;
-    src.append(bar, this.editor.element, this.refsBox);
+    this.checkBox = document.createElement('div');
+    this.checkBox.className = 'doc-check';
+    this.checkBox.hidden = true;
+    src.append(bar, this.editor.element, this.refsBox, this.checkBox);
     this.citePanel = new CitePanel(src, (key) => this.insertAtCursor(`[@${key}]`));
 
     const prev = document.createElement('div');
@@ -272,6 +281,7 @@ time (relative to this doc; never edited on disk).
     this.deps.onActiveChanged(false);
     this.citePanel.hide();
     this.refsBox.hidden = true;
+    this.checkBox.hidden = true;
     this.watcher?.stop();
     this.watcher = null;
     this.link = null;
@@ -566,15 +576,65 @@ time (relative to this doc; never edited on disk).
     this.updateTitle();
   }
 
+  /** Pre-submission checklist panel; figure existence checked on the
+   *  server (paths resolve relative to the doc, same rules as compile). */
+  private async renderCheck(): Promise<void> {
+    const md = this.editor.value;
+    const figs = imagePaths(md);
+    const docDir = this.link instanceof ServerFileLink ? this.link.path.replace(/\/[^/]*$/, '') : null;
+    const missing: string[] = [];
+    if (docDir) {
+      await Promise.all(
+        [...new Set(figs)].map(async (f) => {
+          if (/^(https?:|data:)/.test(f)) return;
+          const abs = f.startsWith('/') ? f : `${docDir}/${f}`;
+          try {
+            const r = await fetch(`${apiUrl('stat')}?path=${encodeURIComponent(abs)}`);
+            if (!r.ok) missing.push(f);
+          } catch {
+            missing.push(f);
+          }
+        }),
+      );
+    }
+    const unknown = this.bibLoaded
+      ? [...new Set(citeKeys(md))].filter((k) => !this.bibKeys.has(k))
+      : [];
+    const rows = buildChecklist(md, {
+      words: wordCount(md),
+      wordsMax: wordsMax(md),
+      pages: this.lastPages > 0 ? this.lastPages : undefined,
+      pagesMax: pagesMax(md),
+      bibField: frontmatterField(md, 'bibliography'),
+      bibLoaded: this.bibLoaded,
+      unknownKeys: unknown,
+      missingFigures: missing,
+      figureCount: figs.length,
+    });
+    this.checkBox.replaceChildren();
+    const head = document.createElement('b');
+    head.textContent = 'Submission check';
+    this.checkBox.append(head);
+    for (const row of rows) this.checkBox.append(this.checkRow(row));
+  }
+
+  private checkRow(row: CheckRow): HTMLElement {
+    const el = document.createElement('div');
+    el.className = `doc-check-row ${row.state}`;
+    el.textContent = `${row.state === 'ok' ? '✓' : row.state === 'warn' ? '⚠' : '✗'} ${row.text}`;
+    return el;
+  }
+
   private updateTitle(): void {
     const max = pagesMax(this.editor.value);
     const pages = this.lastPages > 0 ? ` · ${this.lastPages}${max > 0 ? ` / ${max}` : ''} pages` : '';
+    const words = ` · ${wordCount(this.editor.value).toLocaleString()} words`;
     let warn = '';
     if (this.bibLoaded) {
       const unknown = [...new Set(citeKeys(this.editor.value))].filter((k) => !this.bibKeys.has(k));
       if (unknown.length > 0) warn = ` · ⚠ not in library: ${unknown.join(', ')}`;
     }
     if (!this.refsBox.hidden) this.renderRefs();
-    this.deps.status(`${this.name}${pages}${this.dirty ? ' · unsaved' : ''}${warn}`);
+    this.deps.status(`${this.name}${pages}${words}${this.dirty ? ' · unsaved' : ''}${warn}`);
   }
 }

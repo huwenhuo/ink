@@ -15,6 +15,8 @@
  *                                 -> body = markdown; knob loop (ink-fit.ts)
  *                                    -> {ok, pagesBefore/After, md?, proposal}
  *   POST /ink-api/bundle?path=<md> -> tar.gz of doc+figures+bib+Makefile
+ *   POST /ink-api/figure?path=<svg>[&dpi=300][&fmt=tiff|png]
+ *                                 -> raster beside the svg (ink-figure.ts)
  *
  * Restricted to roots: the repo cwd plus colon-separated INK_FILE_ROOTS
  * (e.g. INK_FILE_ROOTS=/nfs/roberts/project/pi_das75/wh523). The server runs
@@ -259,6 +261,19 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       }
       const { bundleDoc } = await import('./ink-bundle');
       const result = await bundleDoc(path);
+      res.statusCode = result.ok ? 200 : 422;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
+    } else if (url.pathname === '/ink-api/figure' && req.method === 'POST') {
+      if (!/\.svg$/i.test(path)) {
+        res.statusCode = 400;
+        res.end('figure export needs a .svg path');
+        return;
+      }
+      const dpi = Math.min(1200, Math.max(72, parseInt(url.searchParams.get('dpi') ?? '300', 10) || 300));
+      const fmt = url.searchParams.get('fmt') === 'png' ? 'png' : 'tiff';
+      const { exportFigure } = await import('./ink-figure');
+      const result = await exportFigure(path, dpi, fmt);
       res.statusCode = result.ok ? 200 : 422;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result));
