@@ -56,14 +56,19 @@ Everything below runs in the browser; compile happens server-side.
     #sec:methods` in prose → renders "see Figure 1 and Section 1.1"
     (the ref includes the word; section refs switch headings to
     numbered). `#tab:x` / `#eq:x` work the same.
-15. **Includes** — put `!INCLUDE[intro.md]` on its own line (file next to
+15. **Trigger popups everywhere** — in the editor: `[@` cites, `#` lists
+    the labels defined in the doc (`#fig:` narrows to figures; headings
+    at line start are untouched), `!` reminds of `!INCLUDE[…]` and
+    `!INCLUDE[` lists the folder's .md files, `![` offers figure
+    skeletons. Tab accepts, Esc dismisses — nothing to memorize.
+16. **Includes** — put `!INCLUDE[intro.md]` on its own line (file next to
     the doc) → its text appears in the preview at that spot; the source
     file on disk is untouched. A missing target shows a red
     `INCLUDE failed` line instead of breaking the build.
-16. **Word count + Check** — status bar shows `· N words` live. Check
+17. **Word count + Check** — status bar shows `· N words` live. Check
     button opens the submission panel: title/author/abstract/keywords,
     citations resolve, figure files exist, word/page budgets (frontmatter
     `words-max:` / `pages-max:`). ✓/⚠/✗ rows; ✗ = fix before submitting.
-17. **TIFF export** — open a figure .svg (Open path…) → TIFF button →
+18. **TIFF export** — open a figure .svg (Open path…) → TIFF button →
     `<name>_300dpi.tif` (LZW, 300-dpi metadata) next to the file.
     Curl variants: `POST /ink-api/figure?path=…&dpi=600&fmt=png`.

@@ -199,6 +199,8 @@ export class DocModule {
       this.deps.status(`${name} changed on disk, but you have unsaved edits — Ctrl+S to overwrite, or reload to discard`);
     }
     this.updateTitle();
+    this.updateRefOptions();
+    void this.updateIncludeOptions();
     void this.loadBib(text);
     void this.compile('pdf');
     this.editor.focus();
@@ -498,6 +500,37 @@ time (relative to this doc; never edited on disk).
   private onEdit(): void {
     this.setDirty(this.editor.value !== this.savedText);
     this.renderBtn?.classList.add('stale');
+    this.updateRefOptions();
+  }
+
+  /** Labels the `#…` completion offers: every `{#fig:x}`/`{#sec:x}`/… in
+   *  the buffer, with the figure caption or heading text as detail. */
+  private updateRefOptions(): void {
+    const md = this.editor.value;
+    const opts: { key: string; detail: string; info: string }[] = [];
+    for (const m of md.matchAll(/\{#((?:fig|sec|tab|eq):[\w.-]+)\}/g)) {
+      const key = m[1];
+      const line = md.slice(0, m.index).split('\n').pop() ?? '';
+      const cap = /!\[([^\]]*)\]/.exec(line)?.[1];
+      const head = /^#{1,6}\s+(.+?)\s*(?:\{|$)/.exec(line)?.[1];
+      const path = /\]\(([^)\s]+)/.exec(line)?.[1];
+      opts.push({ key, detail: cap ?? head ?? '', info: path ?? '' });
+    }
+    this.editor.setRefOptions(opts);
+  }
+
+  /** Sibling .md files for the `!INCLUDE[` completion (server ls). */
+  private async updateIncludeOptions(): Promise<void> {
+    if (!(this.link instanceof ServerFileLink)) return this.editor.setIncludeOptions([]);
+    const dir = this.link.path.replace(/\/[^/]*$/, '');
+    try {
+      const r = await fetch(`${apiUrl('ls')}?path=${encodeURIComponent(dir)}`);
+      if (!r.ok) return;
+      const j = (await r.json()) as { files?: { name: string }[] };
+      this.editor.setIncludeOptions((j.files ?? []).map((f) => f.name).filter((n) => /\.(md|markdown)$/i.test(n)));
+    } catch {
+      /* offline; completion just stays empty */
+    }
   }
 
   private async compile(to: 'pdf' | 'docx' | 'pptx', final = false): Promise<void> {

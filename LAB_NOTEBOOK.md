@@ -387,3 +387,16 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   Quirks: typst image() is root-relative (use basename); margin: 0pt not
   0; this pymupdf has no TIFF writer -> PIL.
 - Gate: tsc, 126/126, build; deployed :5174.
+
+## Addendum (same day): syntax popups — # refs, ! includes, ![ figures
+
+- "Don't make me remember the format": three more completion sources in
+  CodeEditor alongside [@ cites. `#` lists every {#fig:}/{#sec:}/{#tab:}/
+  {#eq:} label defined in the buffer (caption/heading as detail; skipped
+  at line start so headings still type); `!` reminds of !INCLUDE[…] and
+  `!INCLUDE[` completes sibling .md names (server ls, accept closes the
+  bracket); `![` offers the two figure skeletons (side-by-side /
+  full-width with {#fig:id}). Tab accepts everywhere.
+- DocModule: updateRefOptions() rescans labels on every edit;
+  updateIncludeOptions() ls's the doc dir on open. CommandBar help line.
+- 5 new completion tests (131 total). Gate: tsc, build; deployed :5174.

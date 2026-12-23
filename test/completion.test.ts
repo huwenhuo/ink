@@ -55,3 +55,63 @@ describe('cite-key completion', () => {
     expect(ed.value).toBe('see [@Shannon_2001]');
   });
 });
+
+describe('# ref completion', () => {
+  it('lists doc labels after # and inserts the key', async () => {
+    const ed = editorWithBib();
+    ed.setRefOptions([
+      { key: 'fig:spider', detail: 'Spider plot', info: '../figure/002.svg' },
+      { key: 'sec:methods', detail: 'Methods', info: '' },
+    ]);
+    ed.value = 'see ';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '#fig:');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    acceptCompletion(ed.view);
+    expect(ed.value).toBe('see #fig:spider');
+  });
+
+  it('does not fire for headings at line start', async () => {
+    const ed = editorWithBib();
+    ed.setRefOptions([{ key: 'fig:spider', detail: '', info: '' }]);
+    ed.value = '';
+    await type(ed, '#');
+    expect(completionStatus(ed.view.state)).not.toBe('active');
+  });
+});
+
+describe('! include completion', () => {
+  it('offers files inside !INCLUDE[ and closes the bracket', async () => {
+    const ed = editorWithBib();
+    ed.setIncludeOptions(['methods.md', 'intro.md', 'figure-notes.md']);
+    ed.value = '!INCLUDE[';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, 'met');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    acceptCompletion(ed.view);
+    expect(ed.value).toBe('!INCLUDE[methods.md]');
+  });
+
+  it('reminds of the syntax on bare !', async () => {
+    const ed = editorWithBib();
+    ed.setIncludeOptions(['methods.md']);
+    ed.value = 'next: ';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '!');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    acceptCompletion(ed.view);
+    expect(ed.value).toBe('next: !INCLUDE[]');
+  });
+});
+
+describe('![ figure template', () => {
+  it('offers figure skeletons after ![', async () => {
+    const ed = editorWithBib();
+    ed.value = 'prose !';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '[');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    acceptCompletion(ed.view);
+    expect(ed.value).toContain('![caption](../figure/figure.svg)');
+  });
+});

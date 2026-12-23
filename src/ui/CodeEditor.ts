@@ -136,6 +136,106 @@ export class CodeEditor {
     return { from: hit.from + 1, options, validFor: /^[^\]\s]*$/ };
   };
 
+  /** Labels defined in the doc (`{#fig:x}`/`{#sec:x}`/…) offered when
+   *  typing `#…` inline refs, and .md files offered inside `!INCLUDE[…`. */
+  setRefOptions(list: CiteOption[]): void {
+    this.refOptions = list;
+  }
+
+  setIncludeOptions(files: string[]): void {
+    this.includeFiles = files;
+  }
+
+  private refOptions: CiteOption[] = [];
+  private includeFiles: string[] = [];
+
+  /** `#fig:x` cross-refs: typing `#` lists every label defined in the doc;
+   *  `#fig:` narrows to figures. Skipped at line start (that's a heading). */
+  private refSource = (context: CompletionContext): CompletionResult | null => {
+    const hit = context.matchBefore(/#[\w:.-]*$/);
+    if (!hit) return null;
+    const line = this.view.state.doc.lineAt(hit.from);
+    if (/^\s*#/.test(line.text.slice(0, hit.from - line.from + 1))) return null;
+    const partial = hit.text.slice(1).toLowerCase();
+    const scored = this.refOptions
+      .map((e) => ({ e, rank: e.key.toLowerCase().startsWith(partial) ? 0 : partial ? 1 : 0 }))
+      .filter((s) => !partial || s.e.key.toLowerCase().includes(partial))
+      .sort((a, b) => a.rank - b.rank);
+    const options: Completion[] = scored.map(({ e }) => ({
+      label: e.key,
+      detail: e.detail,
+      info: e.info,
+      type: 'text',
+      apply: `${e.key}`,
+    }));
+    if (!options.length) return null;
+    return { from: hit.from + 1, options, validFor: /^[\w:.-]*$/ };
+  };
+
+  /** `!INCLUDE[…`: bare `!` reminds of the syntax; inside the bracket,
+   *  list the doc's sibling .md files (accept adds the closing `]`). */
+  private includeSource = (context: CompletionContext): CompletionResult | null => {
+    const open = context.matchBefore(/!INCLUDE\[[^\]]*$/);
+    if (open) {
+      const partial = open.text.slice('!INCLUDE['.length).toLowerCase();
+      const options: Completion[] = this.includeFiles
+        .filter((f) => !partial || f.toLowerCase().includes(partial))
+        .slice(0, 100)
+        .map((f) => ({
+          label: f,
+          detail: 'include at render time',
+          type: 'text',
+          apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+            const closed = view.state.sliceDoc(to, to + 1) === ']';
+            const insert = `${f}${closed ? '' : ']'}`;
+            view.dispatch({
+              changes: { from, to, insert },
+              selection: { anchor: from + insert.length },
+              scrollIntoView: true,
+            });
+          },
+        }));
+      if (!options.length) return null;
+      return { from: open.from + '!INCLUDE['.length, options, validFor: /^[^\]]*$/ };
+    }
+    const bang = context.matchBefore(/!$/);
+    if (bang && this.includeFiles.length) {
+      return {
+        from: bang.from + 1,
+        options: [
+          // span starts after the typed "!", so apply omits it
+          { label: '!INCLUDE[…]', detail: 'splice another .md in at render time', type: 'text', apply: 'INCLUDE[]' },
+        ],
+        validFor: /^$/,
+      };
+    }
+    return null;
+  };
+
+  /** `![` reminds of the figure syntax (the common case in this app). */
+  private figureSource = (context: CompletionContext): CompletionResult | null => {
+    const hit = context.matchBefore(/!\[$/);
+    if (!hit) return null;
+    return {
+      from: hit.from + 2,
+      options: [
+        {
+          label: 'figure: ![cap](path){width=42% placement=left}',
+          detail: 'side-by-side figure',
+          type: 'text',
+          apply: 'caption](../figure/figure.svg){width=42% placement=left}',
+        },
+        {
+          label: 'figure: ![cap](path){#fig:id width=60%}',
+          detail: 'full-width, referenceable',
+          type: 'text',
+          apply: 'caption](../figure/figure.svg){#fig:id width=60%}',
+        },
+      ],
+      validFor: /^$/,
+    };
+  };
+
   constructor(
     private onChange: () => void,
     private onSave?: () => void,
@@ -173,7 +273,11 @@ export class CodeEditor {
             ...foldKeymap,
             ...completionKeymap,
           ]),
-          autocompletion({ override: [this.citeSource], icons: false, defaultKeymap: false }),
+          autocompletion({
+            override: [this.citeSource, this.refSource, this.includeSource, this.figureSource],
+            icons: false,
+            defaultKeymap: false,
+          }),
           darkTheme,
           syntaxHighlighting(mdHighlight),
           markdown(),

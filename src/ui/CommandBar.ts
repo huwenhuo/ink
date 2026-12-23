@@ -30,6 +30,7 @@ const HELP = [
   'undo · redo · delete · dup · group · ungroup · raise · lower',
   'select all · clear · save · open /abs/path.svg · help',
   'doc: export pdf|docx|pptx · fit <n> · bundle · cite <query> · new doc <name>',
+  'doc editor: [@ cites · # refs · ! includes · ![ figures — all pop up options',
   'refs: refs (manager) · import doi <doi>',
 ].join('  |  ');
 
