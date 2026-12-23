@@ -240,6 +240,88 @@ export class CodeEditor {
     };
   };
 
+  /** Writing-assistant hook (DocModule wires it to /ink-api/ask). */
+  setAssistant(
+    call: (action: string, text: string) => Promise<string>,
+    status: (msg: string) => void,
+  ): void {
+    this.assistant = call;
+    this.assistantStatus = status;
+  }
+
+  private assistant: ((action: string, text: string) => Promise<string>) | null = null;
+  private assistantStatus: (msg: string) => void = () => {};
+
+  /** `$$` assistant trigger: continue / rewrite / shorten the paragraph
+   *  around the marker. Span starts AFTER the `$$` (same fuzzy-filter trap
+   *  as citeSource); accept removes the marker, calls the model, and swaps
+   *  text in when the reply lands — the doc just goes dirty, no save
+   *  needed up front. */
+  private askSource = (context: CompletionContext): CompletionResult | null => {
+    const hit = context.matchBefore(/\$\$$/);
+    if (!hit || !this.assistant) return null;
+    const mk = (action: string, detail: string): Completion => ({
+      label: `ai: ${action}`,
+      detail,
+      type: 'text',
+      apply: (view: EditorView) => {
+        void this.runAssistant(view, action, hit.from);
+      },
+    });
+    return {
+      from: hit.from + 2,
+      options: [
+        mk('continue', 'write on from here'),
+        mk('rewrite', 'clearer journal prose'),
+        mk('shorten', 'trim ~a third'),
+      ],
+      validFor: /^$/,
+    };
+  };
+
+  /** Paragraph = blank-line-delimited block containing the marker. The
+   *  reply is placed by re-finding the paragraph text (the user may have
+   *  typed while the model thought); if it moved or changed, fall back to
+   *  the cursor. */
+  private async runAssistant(view: EditorView, action: string, markerFrom: number): Promise<void> {
+    const text = view.state.doc.toString();
+    const cut1 = text.lastIndexOf('\n\n', Math.max(0, markerFrom - 1));
+    const from = cut1 < 0 ? 0 : cut1 + 2;
+    const cut2 = text.indexOf('\n\n', markerFrom + 2);
+    const to = cut2 < 0 ? text.length : cut2;
+    const para = text.slice(from, to).replace(/\$\$/, '').trim();
+    // drop the $$ marker right away so it never leaks into the doc
+    view.dispatch({ changes: { from: markerFrom, to: markerFrom + 2 } });
+    if (!para) {
+      this.assistantStatus('assistant: type a paragraph first, then $$');
+      return;
+    }
+    this.assistantStatus(`assistant: ${action}… (ycrc-local)`);
+    try {
+      const reply = await this.assistant!(action, para);
+      const cur = view.state.doc.toString();
+      const at = cur.indexOf(para);
+      let changes;
+      if (action === 'continue') {
+        const pos = at < 0 ? view.state.selection.main.head : at + para.length;
+        changes = { from: pos, insert: (at < 0 || cur[pos - 1] === '\n' ? '\n\n' : ' ') + reply };
+      } else if (at >= 0) {
+        changes = { from: at, to: at + para.length, insert: reply };
+      } else {
+        changes = { from: view.state.selection.main.head, insert: reply };
+      }
+      view.dispatch({
+        changes,
+        selection: { anchor: changes.from + (typeof changes.insert === 'string' ? changes.insert.length : 0) },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      this.assistantStatus(`assistant: ${action} done — Ctrl+Z to undo, Ctrl+S to keep`);
+    } catch (e) {
+      this.assistantStatus(`assistant: ${String(e)}`);
+    }
+  }
+
   constructor(
     private onChange: () => void,
     private onSave?: () => void,
@@ -278,7 +360,7 @@ export class CodeEditor {
             ...completionKeymap,
           ]),
           autocompletion({
-            override: [this.citeSource, this.refSource, this.includeSource, this.figureSource],
+            override: [this.citeSource, this.refSource, this.includeSource, this.figureSource, this.askSource],
             icons: false,
             defaultKeymap: false,
           }),

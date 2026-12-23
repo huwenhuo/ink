@@ -18,6 +18,9 @@ cd "$(dirname "$0")/.."
 
 module reset
 module load nodejs/22.23.4-GCCcore-13.3.0
+# $$ writing assistant (plugins/ink-ask.ts) reads OPENAI_BASE_URL/KEY from
+# this module; Ink still starts without it (the assistant reports "off").
+module load ycrc-llm 2>/dev/null || echo "note: ycrc-llm not loaded — \$\$ assistant off"
 
 # Roots the /ink-api file bridge may read (Open path…, live reload).
 export INK_FILE_ROOTS="${INK_FILE_ROOTS:-/nfs/roberts/project/pi_das75/wh523:/nfs/roberts/scratch/pi_das75/wh523:/home/$(whoami)/repos}"

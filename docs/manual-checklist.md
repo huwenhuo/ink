@@ -75,3 +75,11 @@ Everything below runs in the browser; compile happens server-side.
 18. **TIFF export** — open a figure .svg (Open path…) → TIFF button →
     `<name>_300dpi.tif` (LZW, 300-dpi metadata) next to the file.
     Curl variants: `POST /ink-api/figure?path=…&dpi=600&fmt=png`.
+19. **$$ assistant** — type `$$` at the end of a paragraph → popup
+    offers `ai: continue / rewrite / shorten` (ycrc-local, on-cluster).
+    Tab accepts; the reply lands in the editor a few seconds later
+    (continue appends after the paragraph, rewrite/shorten replace it).
+    Doc goes dirty — Ctrl+Z rejects, Ctrl+S keeps. Needs `module load
+    ycrc-llm` (start.sh does it); status bar says `assistant off` if the
+    module is missing. `$$` mid-math: keep typing, the popup dismisses
+    itself.

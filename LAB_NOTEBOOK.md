@@ -420,3 +420,22 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   of #grid (standalone figure when nothing follows); compile head and
   bundle Makefile prepend ink-wrap.typ when used. DOCX/PPTX unaffected
   (filter not used there). Gate: tsc, 132/132, build; deployed :5174.
+
+## Addendum (same day): $$ writing assistant (ycrc-local)
+
+- Feature: type `$$` in the doc editor → popup `ai: continue / rewrite /
+  shorten` for the surrounding paragraph; reply lands in the editor via
+  direct dispatch (no save needed up front; doc goes dirty, Ctrl+Z
+  rejects). Chose editor-mediated insert over file+watcher because the
+  watcher's dirty guard would require saving first.
+- Server: plugins/ink-ask.ts POST /ink-api/ask {action,text} →
+  ycrc-llm module's OpenAI endpoint, model ycrc-local, 90 s timeout;
+  route BEFORE the isAllowed gate; run-ink.sh `module load ycrc-llm`
+  (guarded — Ink still starts without it). No keys/URLs in code.
+- Client: askSource completion (span AFTER `$$` — same fuzzy-filter trap
+  as citeSource); runAssistant removes the marker immediately, re-finds
+  the paragraph by text before placing the reply (user may type while
+  the model thinks).
+- E2E: curl shorten on a tumor-growth paragraph — good result, kept all
+  numbers. 2 new completion tests (134 total). Gate: tsc, build;
+  deployed :5174.

@@ -135,6 +135,16 @@ export class DocModule {
       () => void this.save(),
       (m) => this.deps.onMode(m),
     );
+    this.editor.setAssistant(async (action, text) => {
+      const r = await fetch(apiUrl('ask'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, text }),
+      });
+      const j = (await r.json()) as { ok: boolean; text?: string; errors?: string };
+      if (!j.ok) throw new Error(j.errors ?? 'request failed');
+      return j.text ?? '';
+    }, (msg) => this.deps.status(msg));
     this.refsBox = document.createElement('div');
     this.refsBox.className = 'doc-refs';
     this.refsBox.hidden = true;

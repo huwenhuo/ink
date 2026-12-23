@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { acceptCompletion, completionStatus } from '@codemirror/autocomplete';
+import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { CodeEditor } from '../src/ui/CodeEditor.ts';
 
 function editorWithBib(): CodeEditor {
@@ -111,6 +111,43 @@ describe('! include completion', () => {
     expect(completionStatus(ed.view.state)).toBe('active');
     acceptCompletion(ed.view);
     expect(ed.value).toBe('next: !INCLUDE[]');
+  });
+});
+
+describe('$$ assistant', () => {
+  it('offers the three actions and inserts the reply at the paragraph end', async () => {
+    const ed = new CodeEditor(() => {});
+    let asked = '';
+    ed.setAssistant(
+      async (action, text) => {
+        asked = `${action}|${text}`;
+        return 'MORE TEXT';
+      },
+      () => {},
+    );
+    ed.value = 'First para.\n\nThe model should continue this sentence';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '$$');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    expect(currentCompletions(ed.view.state).map((c) => c.label)).toEqual([
+      'ai: continue',
+      'ai: rewrite',
+      'ai: shorten',
+    ]);
+    acceptCompletion(ed.view);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked).toBe('continue|The model should continue this sentence');
+    expect(ed.value).toBe(
+      'First para.\n\nThe model should continue this sentence MORE TEXT',
+    );
+  });
+
+  it('stays silent when no assistant is wired', async () => {
+    const ed = new CodeEditor(() => {});
+    ed.value = 'some prose';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '$$');
+    expect(completionStatus(ed.view.state)).not.toBe('active');
   });
 });
 

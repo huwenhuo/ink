@@ -178,6 +178,20 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
     res.end(JSON.stringify(result));
     return;
   }
+  if (url.pathname === '/ink-api/ask' && req.method === 'POST') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+      action?: string;
+      text?: string;
+    };
+    const { askModel } = await import('./ink-ask');
+    const result = await askModel(body.action ?? '', body.text ?? '');
+    res.statusCode = result.ok ? 200 : 422;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(result));
+    return;
+  }
 
   const path = url.searchParams.get('path') ?? '';
   if (!path || !isAllowed(path)) {
