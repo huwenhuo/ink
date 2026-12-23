@@ -243,6 +243,15 @@ Type prose here. Cite with [@key] — the Cite button searches your library.
 Figures: ![caption](../figure/002_spider.svg){width=42% placement=left}
 puts the image beside the paragraphs that follow, resuming full width
 at the next heading. Drop \`placement=left\` for a full-width figure.
+
+Cross-references: label a figure with \`{#fig:spider}\` in its braces, a
+heading with \`# Methods {#sec:methods}\`, then write \`#fig:spider\` or
+\`#sec:methods\` inline — they render as "Figure 1" / "Section 1.1"
+(section refs switch headings to numbered). \`#tab:x\` and \`#eq:x\` work
+the same way.
+
+Includes: a line \`!INCLUDE[methods.md]\` splices that file in at render
+time (relative to this doc; never edited on disk).
 `;
     try {
       const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(path)}`, { method: 'POST', body: template });

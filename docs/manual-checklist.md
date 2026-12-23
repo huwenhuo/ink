@@ -47,3 +47,12 @@ Everything below runs in the browser; compile happens server-side.
 13. **Used-refs sidebar** — open report.md → Refs button: lists the 3
     used keys (click jumps to the citation); `[@nope]` shows red;
     "not cited" list inserts at caret on click.
+14. **Cross-references** — add `{#fig:spider}` to a figure's braces and
+    `{#sec:methods}` to a heading, then write `see #fig:spider and
+    #sec:methods` in prose → renders "see Figure 1 and Section 1.1"
+    (the ref includes the word; section refs switch headings to
+    numbered). `#tab:x` / `#eq:x` work the same.
+15. **Includes** — put `!INCLUDE[intro.md]` on its own line (file next to
+    the doc) → its text appears in the preview at that spot; the source
+    file on disk is untouched. A missing target shows a red
+    `INCLUDE failed` line instead of breaking the build.

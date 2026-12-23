@@ -24,14 +24,29 @@ local function esc(s)
   return (s:gsub('([#@\\])', '\\%1'))
 end
 
--- emitted INSIDE the #grid(...) call, i.e. typst code mode: no leading #
-local function figureCode(img, caption)
-  return string.format('figure(image("%s", width: 100%%), caption: [%s])',
-    img.src, esc(caption))
+-- emitted INSIDE the #grid(...) call. A markup cell ([ ... ]) so the label
+-- can attach the usual way: #figure(...) <fig:x> (code mode rejects a
+-- trailing <label> argument).
+local function figureCode(img, caption, id)
+  local label = (id and id ~= '') and ('<' .. id .. '>') or ''
+  return string.format('[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]',
+    img.src, esc(caption), label)
   -- outer grid column constrains the width; inner image fills the cell
 end
 
+-- inline cross-references: #fig:x / #sec:x / #tab:x / #eq:x -> typst @x
+-- (typst's own reference syntax; pandoc's typst writer already emits
+-- <label> for Figure/Header ids, so @resolves to "Figure 1", "2", ...)
+local REF_KINDS = { fig = true, sec = true, tab = true, eq = true }
+function Str(s)
+  local kind, name = s.text:match('^#(%a+):([%w%.%-_]+)$')
+  if kind and REF_KINDS[kind] then
+    return pandoc.RawInline('typst', '@' .. kind .. ':' .. name)
+  end
+end
+
 function Pandoc(doc)
+  doc.blocks = doc.blocks:walk({ Str = Str })
   local blocks = doc.blocks
   local out = {}
   local i = 1
@@ -57,7 +72,7 @@ function Pandoc(doc)
       local cols = pl == 'left'
         and string.format('(%s, 1fr)', w)
         or string.format('(1fr, %s)', w)
-      local fig = figureCode(img, cap)
+      local fig = figureCode(img, cap, blocks[i].attr and blocks[i].attr.identifier)
       local text = #cell > 0
         and pandoc.write(pandoc.Pandoc(cell), 'typst')
         or ''

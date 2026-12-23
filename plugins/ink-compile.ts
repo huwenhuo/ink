@@ -16,8 +16,9 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { expandIncludes } from './ink-include';
 
 const run = promisify(execFile);
 
@@ -115,6 +116,14 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
   const buildDir = join(docDir, '.ink-build');
   const tdir = templatesDir();
   try {
+    // expand !INCLUDE[...] against the doc's folder; same roots as the file
+    // API (repo cwd + INK_FILE_ROOTS) — duplicated small check to avoid a
+    // circular import with ink-files
+    const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)];
+    mdText = await expandIncludes(mdText, docDir, async (p) => {
+      if (!roots.some((r) => p === r || p.startsWith(r + sep))) throw new Error('outside allowed roots');
+      return readFile(p, 'utf8');
+    });
     await writeFile(tmpMd, mdText, 'utf8');
 
     // 1. markdown -> typst/docx/pptx (citeproc resolves [@keys] against the
@@ -158,7 +167,12 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     if (style) {
       const prelude = join(tdir, 'styles', `${style}.typ`);
       if (existsSync(prelude)) head += (await readFile(prelude, 'utf8')) + '\n';
+      // @fig:x references render as "Figure 1" (typst supplement)
+      head += '#set figure(supplement: [Figure])\n';
     }
+    // typst refuses @sec refs on unnumbered headings; opt in to numbering
+    // only when the document actually references a section
+    if (/#sec:[\w.-]+/.test(mdText)) head += '#set heading(numbering: "1.1 ")\n';
     const margins = frontmatterValue(mdText, 'margins');
     if (margins) head += `#set page(margin: ${margins})\n`;
     const fontPt = frontmatterValue(mdText, 'font-size');

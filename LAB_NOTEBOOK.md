@@ -348,3 +348,26 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   only visible over the preview pane); vim mode line (NORMAL/INSERT/
   VISUAL via getCM(view).state.vim in updateListener) shown in statusbar.
 - Gate: tsc, 107/107, build; deployed :5174.
+
+## Addendum (same day): W2 cross-references + includes
+
+- Crossrefs: inline `#fig:x` / `#sec:x` / `#tab:x` / `#eq:x` in prose.
+  ink-figures.lua Str walker rewrites them to typst `@x` refs; placed
+  figures get their `{#fig:x}` id attached as markup cell
+  `#figure(...) <id>` (code-mode `label:` arg and trailing `<id>` both
+  rejected by typst — the label must sit in markup position). Head gains
+  `#set figure(supplement: [Figure])`, and `#set heading(numbering:
+  "1.1 ")` only when the doc uses `#sec:` refs (typst refuses @ refs on
+  unnumbered headings; Nature style stays unnumbered otherwise). Refs
+  include the word: "see #fig:x" renders "see Figure 1".
+- Includes: plugins/ink-include.ts expands `!INCLUDE[path]` lines
+  server-side before pandoc — relative to the including doc, recursive
+  (base dir follows the included file), depth-capped at 5, restricted to
+  the file API's roots, missing file -> visible `INCLUDE failed` line.
+  Source on disk never rewritten; docx/pptx get includes too (expansion
+  happens before all targets).
+- E2E verified via curl: labeled placed figure + section ref + include
+  compiled; PDF text shows "Figure 1", "Section 1", spliced body.
+- New-doc template + docs/manual-checklist.md (items 14–15) document the
+  syntax.
+- Gate: tsc, 113/113 (6 new include tests), build; deployed :5174.
