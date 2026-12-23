@@ -50,6 +50,17 @@ to *Open path…* and live reload, run it with
 `INK_FILE_ROOTS=/path/to/your/project` (the repo's own folder is always
 included). Dev mode with hot reload: `npm run dev -- --host`.
 
+## Built with — and for — AI coding agents
+
+Ink is written *with* Claude Code, and its repo is deliberately easy for
+an agent (or a new human) to extend: `CLAUDE.md` states the architecture
+invariants ("the document `<svg>` is sacred", edits are transform
+prepends, core never imports modules), the risky math is pure and
+unit-tested (`npm test`, 107 tests), and one gate proves any change —
+`npx tsc --noEmit && npm test && npm run build`. Every feature here
+started as a sentence in a chat. If you use agents, point them at the
+repo and go.
+
 ## Layout
 
 `src/app/App.ts` orchestrator · `src/core/` doc/view/edit/history/export ·
