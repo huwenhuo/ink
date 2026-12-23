@@ -41,8 +41,10 @@ function contoursFromCommands(cmds: any[]) {
   close(); return out;
 }
 
-describe('fixture text recovery (TS pipeline)', () => {
-  const xml = readFileSync(new URL('../tm/figure/002_spider.svg', import.meta.url), 'utf8');
+const FIXTURE = new URL('../tm/figure/002_spider.svg', import.meta.url);
+
+describe.skipIf(!existsSync(FIXTURE))('fixture text recovery (TS pipeline)', () => {
+  const xml = readFileSync(FIXTURE, 'utf8');
   const ds = [...xml.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
   const fonts = [
     fontTable('public/fonts/NimbusSans-Regular.otf'),
