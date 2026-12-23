@@ -324,3 +324,27 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   hook now serves dist/index.html itself for <base>/ and <base>index.html
   with Cache-Control: no-store, must-revalidate (vite's no-cache was
   ignored upstream).
+
+# W1 editor upgrade (same day): CodeMirror + vim, resizable panes
+
+- src/ui/CodeEditor.ts: CodeMirror 6 wrapper (basicSetup, markdown,
+  @replit/codemirror-vim always on, dark theme). Textarea-shaped facade
+  (value/insertText/selectRange/focus); value setter is silent (reload/
+  fit-apply manage dirty themselves); Tab inserts 2 spaces; Mod-s saves.
+- DocModule: textarea -> CodeEditor; App: isInField() guard so vim
+  typing never triggers SVG shortcuts (also fixes backtick stealing
+  focus from the old textarea).
+- src/ui/splitter.ts: pointer-drag dividers, widths persisted —
+  file panel (min 140px) and doc src|preview (min 260px).
+- Gate: tsc, 107/107, build; deployed on :5174.
+
+## Addendum (same day): preview button, on-demand render, safety batch
+
+- Doc toolbar: Preview toggle (pane show/hide, persisted) + Render button;
+  typing never compiles anymore (debounced auto-compile removed); Render
+  shows pulsing ● while PDF is stale; first render on open/watcher stays.
+- Safety batch: beforeunload guard when doc/refs unsaved (get unsaved on
+  both modules); compile errors now print first line in status bar (were
+  only visible over the preview pane); vim mode line (NORMAL/INSERT/
+  VISUAL via getCM(view).state.vim in updateListener) shown in statusbar.
+- Gate: tsc, 107/107, build; deployed :5174.

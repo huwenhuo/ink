@@ -35,6 +35,15 @@ import { FilePanel } from '../ui/FilePanel';
 import { EditPanel } from '../ui/EditPanel';
 import { ElementTree } from '../ui/ElementTree';
 
+/** True when the event target is a text entry (input, textarea, CodeMirror). */
+function isInField(t: EventTarget | null): boolean {
+  return (
+    t instanceof HTMLInputElement ||
+    t instanceof HTMLTextAreaElement ||
+    (t instanceof HTMLElement && t.closest('.cm-editor') !== null)
+  );
+}
+
 export class App {
   readonly doc = new DocumentModel();
   readonly stage: Stage;
@@ -145,8 +154,10 @@ export class App {
       status: (t) => this.setStatus(t),
       onActiveChanged: (active) => {
         document.getElementById('app')?.classList.toggle('doc-mode', active);
+        if (!active) this.setVimMode(null);
         this.applyMode();
       },
+      onMode: (m) => this.setVimMode(m),
     });
     this.refs = new RefsModule({
       host,
@@ -261,12 +272,13 @@ export class App {
       status: (text) => this.setStatus(text),
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === '\\' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+      if (isInField(e.target)) return; // typing in inputs / CodeMirror (vim!)
+      if (e.key === '\\') {
         e.preventDefault();
         this.toggleFiles();
         return;
       }
-      if (e.key === '`' && !(e.target instanceof HTMLInputElement)) {
+      if (e.key === '`') {
         e.preventDefault();
         this.cmdBar.focus();
       }
@@ -288,10 +300,21 @@ export class App {
       this.updateStatusFromDoc();
     });
 
+    // don't let a tab close with un-saved edits silently
+    window.addEventListener('beforeunload', (e) => {
+      if (this.docs.unsaved || this.refs.unsaved) e.preventDefault();
+    });
+
     this.applyMode(); // initial toolbar = "empty" until a file opens
-    // ./start.sh FIG.svg appends ?open=/abs/path to the URL.
-    const autoOpen = new URLSearchParams(window.location.search).get('open');
+    // ./start.sh FIG.svg appends ?open=/abs/path to the URL; otherwise
+    // restore the last file opened in this browser (JupyterLab-style).
+    const params = new URLSearchParams(window.location.search);
+    const autoOpen = params.get('open');
+    const last = localStorage.getItem('ink.lastFile');
     if (autoOpen) void this.openByPath(autoOpen);
+    else if (last) {
+      void this.openByPath(last).catch(() => localStorage.removeItem('ink.lastFile'));
+    }
   }
 
   openText(name: string, text: string, link: FileLink | null = null): void {
@@ -344,6 +367,14 @@ export class App {
     if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
   }
 
+  /** vim mode indicator in the status bar (doc mode only). */
+  private setVimMode(m: 'NORMAL' | 'INSERT' | 'VISUAL' | null): void {
+    const el = document.getElementById('vim-mode');
+    if (!el) return;
+    el.hidden = m === null;
+    if (m) el.textContent = m;
+  }
+
   private toggleFiles(): void {
     document.getElementById('app')?.classList.toggle('files-off');
   }
@@ -355,6 +386,7 @@ export class App {
 
   /** Open a server-side file by absolute path and watch it for changes. */
   async openByPath(path: string): Promise<void> {
+    localStorage.setItem('ink.lastFile', path.trim()); // session restore
     this.files.setActive(path.trim());
     const link = new ServerFileLink(path.trim());
     try {
@@ -606,7 +638,7 @@ export class App {
 
   private wireKeys(): void {
     window.addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (isInField(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 

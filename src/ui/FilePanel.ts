@@ -7,6 +7,7 @@
  */
 
 import { apiRoots, listDir, type DirListing } from '../core/doc/FileLink';
+import { makeSplitter } from './splitter';
 
 const LS_KEY = 'ink.filePanel.dir.v2'; // v2: default changed from <root>/tm to repo root
 
@@ -49,6 +50,9 @@ export class FilePanel {
     this.treeEl = document.createElement('div');
     this.treeEl.className = 'fp-tree';
     this.root.append(head, this.treeEl);
+    const handle = document.createElement('div');
+    this.root.insertAdjacentElement('afterend', handle);
+    makeSplitter({ handle, target: this.root, prop: 'width', min: 140, storageKey: 'ink.fp.w' });
     void this.init();
   }
 

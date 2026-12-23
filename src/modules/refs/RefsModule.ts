@@ -125,6 +125,11 @@ export class RefsModule {
     });
   }
 
+  /** Unsaved edits exist (drives the beforeunload guard). */
+  get unsaved(): boolean {
+    return this.dirty;
+  }
+
   get active(): boolean {
     return this.root.style.display !== 'none';
   }
@@ -158,6 +163,7 @@ export class RefsModule {
   }
 
   private async loadPath(path: string): Promise<void> {
+    localStorage.setItem('ink.lastFile', path); // session restore (also for .bib)
     if (!/\.bib$/i.test(path)) {
       this.deps.status('library must be a .bib file');
       return;

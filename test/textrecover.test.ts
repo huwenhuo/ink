@@ -1,7 +1,8 @@
 // @vitest-environment node
 // End-to-end glyph OCR on the real fixture (tm/figure/002_spider.svg, an Inkscape PDF import):
 // the whole text-recovery chain must keep reading its tick labels and titles.
-import { readFileSync } from 'node:fs';
+// tm/ is the private demo project (git-ignored) — the suite skips on public clones.
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import opentype from 'opentype.js';
 import { contoursFromPath, glyphBitmap, groupGlyphs, matchGlyph } from '../src/modules/textrecover/glyphMatch.ts';

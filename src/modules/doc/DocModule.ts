@@ -1,5 +1,7 @@
 import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '../../core/doc/FileLink';
 import { CitePanel } from '../cite/CitePanel';
+import { CodeEditor } from '../../ui/CodeEditor';
+import { makeSplitter } from '../../ui/splitter';
 import {
   bibDisplayAuthor,
   bibDisplayTitle,
@@ -26,6 +28,7 @@ export interface DocModuleDeps {
   host: HTMLElement; // #stage-host
   status: (t: string) => void;
   onActiveChanged: (active: boolean) => void;
+  onMode: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
 }
 
 interface CompileResponse {
@@ -46,7 +49,6 @@ interface FitResponse {
   errors?: string;
 }
 
-const DEBOUNCE_MS = 500;
 
 /** `pages-max: N` from the leading frontmatter block (0 = no budget). */
 export function pagesMax(md: string): number {
@@ -58,7 +60,10 @@ export function pagesMax(md: string): number {
 
 export class DocModule {
   private root: HTMLDivElement;
-  private textarea: HTMLTextAreaElement;
+  private editor: CodeEditor;
+  private prevEl!: HTMLElement;
+  private splitEl!: HTMLElement;
+  private renderBtn: HTMLButtonElement | null = null;
   private iframe: HTMLIFrameElement;
   private errBox: HTMLDivElement;
   private fitBox: HTMLDivElement;
@@ -68,7 +73,6 @@ export class DocModule {
   private name = '';
   private savedText = '';
   private dirty = false;
-  private timer: ReturnType<typeof setTimeout> | null = null;
   private compiling = false;
   private queued = false;
   private lastPages = 0;
@@ -101,7 +105,7 @@ export class DocModule {
     mk('Export PPTX', 'pandoc -> .pptx in pdf_files/ (one slide per # heading)', () => void this.compile('pptx', true));
     mk('Cite', 'search the bib library, insert [@key] at the caret', () => this.citePanel.toggle());
     mk('Fit', 'shrink figures/margins/font to fit a page budget', () => {
-      const ask = prompt('Fit to how many pages?', String(pagesMax(this.textarea.value) || 2));
+      const ask = prompt('Fit to how many pages?', String(pagesMax(this.editor.value) || 2));
       const n = ask ? parseInt(ask, 10) : NaN;
       if (Number.isFinite(n) && n >= 1) void this.fitTo(n);
     });
@@ -110,30 +114,25 @@ export class DocModule {
       this.refsBox.hidden = !this.refsBox.hidden;
       if (!this.refsBox.hidden) this.renderRefs();
     });
+    mk('Preview', 'show/hide the PDF pane (remembered)', () => {
+      this.setPrev(this.prevEl.hidden);
+      if (!this.prevEl.hidden) void this.compile('pdf');
+    });
+    this.renderBtn = mk('Render', 'compile the PDF now — nothing compiles while you type', () =>
+      void this.compile('pdf'),
+    );
     this.dirtyMark = document.createElement('span');
     this.dirtyMark.className = 'doc-dirty';
     bar.append(this.dirtyMark);
-    this.textarea = document.createElement('textarea');
-    this.textarea.className = 'doc-text';
-    this.textarea.spellcheck = false;
-    this.textarea.addEventListener('input', () => this.onEdit());
-    this.textarea.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        e.stopPropagation();
-        void this.save();
-      } else if (e.key === 'Tab') {
-        e.preventDefault();
-        const { selectionStart: s, selectionEnd: t, value } = this.textarea;
-        this.textarea.value = `${value.slice(0, s)}  ${value.slice(t)}`;
-        this.textarea.selectionStart = this.textarea.selectionEnd = s + 2;
-        this.onEdit();
-      }
-    });
+    this.editor = new CodeEditor(
+      () => this.onEdit(),
+      () => void this.save(),
+      (m) => this.deps.onMode(m),
+    );
     this.refsBox = document.createElement('div');
     this.refsBox.className = 'doc-refs';
     this.refsBox.hidden = true;
-    src.append(bar, this.textarea, this.refsBox);
+    src.append(bar, this.editor.element, this.refsBox);
     this.citePanel = new CitePanel(src, (key) => this.insertAtCursor(`[@${key}]`));
 
     const prev = document.createElement('div');
@@ -148,12 +147,28 @@ export class DocModule {
     this.fitBox.hidden = true;
     prev.append(this.iframe, this.errBox, this.fitBox);
 
-    this.root.append(src, prev);
+    const split = document.createElement('div');
+    this.root.append(src, split, prev);
+    makeSplitter({ handle: split, target: src, prop: 'flexBasis', min: 260, storageKey: 'ink.doc.srcW' });
+    this.prevEl = prev;
+    this.splitEl = split;
+    if (localStorage.getItem('ink.doc.prev') === '0') this.setPrev(false);
     deps.host.append(this.root);
   }
 
   get active(): boolean {
     return this.root.style.display !== 'none';
+  }
+
+  /** Unsaved edits exist (drives the beforeunload guard). */
+  get unsaved(): boolean {
+    return this.dirty;
+  }
+
+  private setPrev(show: boolean): void {
+    this.prevEl.hidden = !show;
+    this.splitEl.hidden = !show;
+    localStorage.setItem('ink.doc.prev', show ? '1' : '0');
   }
 
   /** Open (or reload) a markdown document. */
@@ -164,12 +179,12 @@ export class DocModule {
     this.name = name;
     if (!same) {
       this.setLink(link);
-      this.textarea.value = text;
+      this.editor.value = text;
       this.savedText = text;
       this.setDirty(false);
       this.lastPages = 0;
     } else if (!this.dirty) {
-      this.textarea.value = text;
+      this.editor.value = text;
       this.savedText = text;
     } else {
       this.deps.status(`${name} changed on disk, but you have unsaved edits — Ctrl+S to overwrite, or reload to discard`);
@@ -177,7 +192,7 @@ export class DocModule {
     this.updateTitle();
     void this.loadBib(text);
     void this.compile('pdf');
-    this.textarea.focus();
+    this.editor.focus();
   }
 
   /** Create <repo>/tm/doc/<name>.md from the Nature or slides template and edit it. */
@@ -258,8 +273,8 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
       return;
     }
     try {
-      await this.link.write(this.textarea.value);
-      this.savedText = this.textarea.value;
+      await this.link.write(this.editor.value);
+      this.savedText = this.editor.value;
       this.setDirty(false);
       await this.watcher?.syncBaseline();
       this.deps.status(`Saved → ${this.link.label}`);
@@ -271,10 +286,8 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
 
   /** Insert text at the caret (used by the cite panel) and mark dirty. */
   insertAtCursor(text: string): void {
-    const { selectionStart: s, selectionEnd: e, value } = this.textarea;
-    this.textarea.value = `${value.slice(0, s)}${text}${value.slice(e)}`;
-    this.textarea.selectionStart = this.textarea.selectionEnd = s + text.length;
-    this.textarea.focus();
+    this.editor.insertText(text);
+    this.editor.focus();
     this.onEdit();
   }
 
@@ -306,7 +319,7 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
     try {
       const r = await fetch(apiUrl(`fit?path=${encodeURIComponent(this.link.path)}&pages=${pages}`), {
         method: 'POST',
-        body: this.textarea.value,
+        body: this.editor.value,
       });
       const j = (await r.json()) as FitResponse;
       if (!j.ok) {
@@ -338,7 +351,7 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
       apply.type = 'button';
       apply.textContent = 'Apply';
       apply.addEventListener('click', () => {
-        this.textarea.value = j.md as string;
+        this.editor.value = j.md as string;
         this.fitBox.hidden = true;
         this.onEdit();
         this.deps.status('fit applied — review the diff, Ctrl+S to keep');
@@ -378,7 +391,7 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
   // ---- used-refs sidebar ----------------------------------------------------
 
   private renderRefs(): void {
-    const used = [...new Set(citeKeys(this.textarea.value))];
+    const used = [...new Set(citeKeys(this.editor.value))];
     const byKey = new Map(this.bibEntries.map((e) => [e.key, e]));
     this.refsBox.replaceChildren();
     const head = document.createElement('b');
@@ -419,10 +432,10 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
   }
 
   private jumpToKey(key: string): void {
-    const idx = this.textarea.value.indexOf(`@${key}`);
+    const idx = this.editor.value.indexOf(`@${key}`);
     if (idx < 0) return;
-    this.textarea.focus();
-    this.textarea.setSelectionRange(idx, idx + key.length + 1);
+    this.editor.focus();
+    this.editor.selectRange(idx, idx + key.length + 1);
   }
 
   // ---- citations ----------------------------------------------------------
@@ -452,10 +465,11 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
 
   // ---- compile loop -------------------------------------------------------
 
+  /** Typing marks the doc dirty + the PDF stale; rendering is on demand
+   *  (Render/Preview buttons, open, watcher reload, save) — never per keystroke. */
   private onEdit(): void {
-    this.setDirty(this.textarea.value !== this.savedText);
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.compile('pdf'), DEBOUNCE_MS);
+    this.setDirty(this.editor.value !== this.savedText);
+    this.renderBtn?.classList.add('stale');
   }
 
   private async compile(to: 'pdf' | 'docx' | 'pptx', final = false): Promise<void> {
@@ -470,20 +484,23 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
     this.compiling = true;
     try {
       const q = `compile?path=${encodeURIComponent(this.link.path)}&to=${to}${final ? '&final=1' : ''}`;
-      const r = await fetch(apiUrl(q), { method: 'POST', body: this.textarea.value });
+      const r = await fetch(apiUrl(q), { method: 'POST', body: this.editor.value });
       const j = (await r.json()) as CompileResponse;
       if (j.ok && to === 'pdf' && j.out) {
         this.errBox.hidden = true;
         this.iframe.src = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${Date.now()}`;
         this.lastPages = j.pages ?? 0;
+        this.renderBtn?.classList.remove('stale');
         this.updateTitle();
         if (final) this.deps.status(`Exported pdf_files/${this.name.replace(/\.md$/i, '')}.pdf (${this.lastPages} pages)`);
       } else if (j.ok && (to === 'docx' || to === 'pptx')) {
         this.deps.status(`Exported ${j.out ?? to}`);
       } else {
+        const first = String(j.errors ?? 'compile failed').split('\n').find((l) => l.trim()) ?? '';
         this.errBox.textContent = j.errors ?? 'compile failed';
         this.errBox.hidden = false;
-        this.deps.status('compile error — see panel over the preview');
+        // visible even with the preview pane closed
+        this.deps.status(`⚠ compile failed: ${first.slice(0, 160)}`);
       }
     } catch (err) {
       this.deps.status(`compile request failed: ${String(err)}`);
@@ -515,7 +532,7 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
     }
     try {
       const text = await this.link.read();
-      this.textarea.value = text;
+      this.editor.value = text;
       this.savedText = text;
       this.setDirty(false);
       void this.compile('pdf');
@@ -532,11 +549,11 @@ at the next heading. Drop \`placement=left\` for a full-width figure.
   }
 
   private updateTitle(): void {
-    const max = pagesMax(this.textarea.value);
+    const max = pagesMax(this.editor.value);
     const pages = this.lastPages > 0 ? ` · ${this.lastPages}${max > 0 ? ` / ${max}` : ''} pages` : '';
     let warn = '';
     if (this.bibLoaded) {
-      const unknown = [...new Set(citeKeys(this.textarea.value))].filter((k) => !this.bibKeys.has(k));
+      const unknown = [...new Set(citeKeys(this.editor.value))].filter((k) => !this.bibKeys.has(k));
       if (unknown.length > 0) warn = ` · ⚠ not in library: ${unknown.join(', ')}`;
     }
     if (!this.refsBox.hidden) this.renderRefs();

@@ -57,6 +57,10 @@ body {
 
 #workspace { display: flex; flex: 1; min-height: 0; }
 
+/* draggable pane dividers (src/ui/splitter.ts) */
+.splitter { flex: 0 0 5px; margin: 0 -3px; cursor: col-resize; z-index: 5; }
+.splitter:hover, .splitter:active { background: rgba(76, 141, 255, 0.45); }
+
 #tree-panel {
   width: 230px;
   min-width: 160px;
@@ -309,12 +313,21 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .doc-toolbar button:active { background: var(--accent); color: #fff; }
 .doc-dirty { color: #e8b34b; font-size: 12px; margin-left: 6px; }
 
-.doc-text {
-  flex: 1; width: 100%; resize: none; border: 0; outline: none;
-  padding: 14px 16px; tab-size: 2;
-  background: #23262a; color: #d7dae0;
-  font: 13px/1.55 ui-monospace, "Cascadia Mono", monospace;
+#vim-mode {
+  float: right; margin: -1px 0; padding: 0 8px;
+  font: 10px/16px ui-monospace, monospace; font-weight: 700; letter-spacing: 0.08em;
+  color: #e8c15a; background: rgba(232, 193, 90, 0.12); border: 1px solid rgba(232, 193, 90, 0.4); border-radius: 3px;
 }
+
+.doc-toolbar button.stale::after { content: ' ●'; color: #e8c15a; }
+@keyframes ink-pulse { 50% { opacity: 0.35; } }
+.doc-toolbar button.stale { animation: ink-pulse 1.6s infinite; }
+
+.code-editor {
+  flex: 1; min-width: 0; overflow: hidden; background: #23262a;
+}
+.code-editor .cm-editor { height: 100%; }
+.code-editor .cm-scroller { overflow: auto; }
 
 .doc-prev { flex: 1 1 54%; min-width: 0; position: relative; background: #525659; }
 .doc-pdf { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
