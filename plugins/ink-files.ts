@@ -309,6 +309,11 @@ export function inkFiles(): Plugin {
       server.middlewares.use(middleware(server.config.base));
     },
     configurePreviewServer(server: PreviewServer) {
+      // access log: proves what the browser actually fetched and when
+      server.middlewares.use((req, _res, next) => {
+        console.log(`[ink] ${new Date().toISOString().slice(11, 19)} ${req.method} ${req.url} ua="${(req.headers['user-agent'] ?? '').slice(0, 60)}"`);
+        next();
+      });
       // OOD's proxy has been observed serving stale HTML; forbid caching at
       // every layer (assets are small and content-hashed anyway).
       server.middlewares.use((req, res, next) => {
