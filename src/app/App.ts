@@ -311,7 +311,7 @@ export class App {
     const params = new URLSearchParams(window.location.search);
     const autoOpen = params.get('open');
     const last = localStorage.getItem('ink.lastFile');
-    if (autoOpen) void this.openByPath(autoOpen);
+    if (autoOpen && App.RESTORABLE.test(autoOpen)) void this.openByPath(autoOpen);
     else if (last && App.RESTORABLE.test(last)) {
       void this.openByPath(last).catch(() => localStorage.removeItem('ink.lastFile'));
     } else if (last) localStorage.removeItem('ink.lastFile'); // stale chrome file
