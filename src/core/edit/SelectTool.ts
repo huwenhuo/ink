@@ -1,0 +1,192 @@
+import { Emitter } from '../../util/events';
+import type { DocumentModel } from '../doc/DocumentModel';
+import type { BboxIndex } from '../view/bboxes';
+import { isGraphics } from '../view/bboxes';
+import type { Overlay } from '../view/Overlay';
+import type { Stage } from '../view/Stage';
+import type { Viewport } from '../view/Viewport';
+import { stageToUser, type Point } from '../view/coords';
+import type { History } from '../history/History';
+import { snapshotTransaction } from '../history/snapshots';
+import type { Selection } from './Selection';
+
+/**
+ * Default tool: click select (alt walks to parent group), shift toggles,
+ * drag on empty = marquee, drag on selection = move, arrows nudge.
+ * Left-drag on empty with nothing to do falls through to pan via the
+ * 'panrequest' escape hatch (App decides).
+ */
+
+const DRAG_THRESHOLD_PX = 3;
+
+export class SelectTool extends Emitter {
+  spaceDown = false;
+
+  private mode: 'idle' | 'pending-move' | 'moving' | 'marquee' = 'idle';
+  private startStage: Point = { x: 0, y: 0 };
+  private startUser: Point = { x: 0, y: 0 };
+  private origTransforms = new Map<Element, string | null>();
+  private marqueeAdditive = false;
+  private commitMove: ((commit?: boolean) => void) | null = null;
+  private moved = false;
+
+  constructor(
+    private deps: {
+      doc: DocumentModel;
+      stage: Stage;
+      viewport: Viewport;
+      selection: Selection;
+      overlay: Overlay;
+      bboxIndex: BboxIndex;
+      history: History;
+      onDocChanged: () => void;
+    },
+  ) {
+    super();
+    this.wire();
+  }
+
+  onPointerDown(e: PointerEvent): boolean {
+    if (e.button !== 0 || this.spaceDown || !this.deps.doc.svg) return false;
+    const { stage, selection } = this.deps;
+    this.startStage = stage.stagePointFrom(e.clientX, e.clientY);
+    this.startUser = this.toUser(this.startStage);
+    this.moved = false;
+
+    const hit = this.resolveTarget(e);
+    if (hit) {
+      if (!selection.contains(hit)) {
+        selection.set([hit]);
+      } else if (e.shiftKey) {
+        selection.toggle(hit);
+      }
+      if (selection.contains(hit)) {
+        this.mode = 'pending-move';
+        this.origTransforms = new Map();
+        for (const el of selection.elements) {
+          this.origTransforms.set(el, el.getAttribute('transform'));
+        }
+        this.commitMove = snapshotTransaction(
+          this.deps.history,
+          this.deps.doc.svg,
+          'move',
+        );
+      }
+    } else {
+      this.mode = 'marquee';
+      this.marqueeAdditive = e.shiftKey;
+      if (!e.shiftKey) selection.clear();
+    }
+    stage.root.setPointerCapture(e.pointerId);
+    return true;
+  }
+
+  onPointerMove(e: PointerEvent): void {
+    if (this.mode === 'idle') return;
+    const { stage, viewport } = this.deps;
+    const cur = stage.stagePointFrom(e.clientX, e.clientY);
+    const dist = Math.hypot(cur.x - this.startStage.x, cur.y - this.startStage.y);
+    if (!this.moved && dist < DRAG_THRESHOLD_PX) return;
+    this.moved = true;
+
+    if (this.mode === 'pending-move') this.mode = 'moving';
+
+    if (this.mode === 'moving') {
+      const u = this.toUser(cur);
+      const dx = u.x - this.startUser.x;
+      const dy = u.y - this.startUser.y;
+      for (const [el, orig] of this.origTransforms) {
+        const token = `translate(${+dx.toFixed(3)} ${+dy.toFixed(3)})`;
+        if (orig) el.setAttribute('transform', `${token} ${orig}`);
+        else el.setAttribute('transform', token);
+      }
+      this.deps.onDocChanged();
+    } else if (this.mode === 'marquee') {
+      this.deps.overlay.drawMarquee({
+        x: this.startStage.x,
+        y: this.startStage.y,
+        width: cur.x - this.startStage.x,
+        height: cur.y - this.startStage.y,
+      });
+    }
+    void viewport;
+  }
+
+  onPointerUp(e: PointerEvent): void {
+    const { stage, selection, overlay, bboxIndex, doc } = this.deps;
+    if (stage.root.hasPointerCapture(e.pointerId)) {
+      stage.root.releasePointerCapture(e.pointerId);
+    }
+    if (this.mode === 'moving') {
+      this.commitMove?.(this.moved);
+      if (this.moved) this.deps.onDocChanged();
+    } else if (this.mode === 'marquee') {
+      overlay.clearMarquee();
+      if (this.moved && doc.svg) {
+        const cur = stage.stagePointFrom(e.clientX, e.clientY);
+        const a = this.toUser(this.startStage);
+        const b = this.toUser(cur);
+        const rect = {
+          x: Math.min(a.x, b.x),
+          y: Math.min(a.y, b.y),
+          width: Math.abs(b.x - a.x),
+          height: Math.abs(b.y - a.y),
+        };
+        const hits = bboxIndex.query(rect);
+        selection.set(this.marqueeAdditive ? [...selection.elements, ...hits] : hits);
+      }
+    }
+    this.mode = 'idle';
+    this.commitMove = null;
+  }
+
+  /** Arrow-key nudge in user units; one history entry per invocation. */
+  nudge(dx: number, dy: number): void {
+    const { selection, doc } = this.deps;
+    if (selection.size === 0 || !doc.svg) return;
+    const commit = snapshotTransaction(this.deps.history, doc.svg, 'nudge');
+    for (const el of selection.elements) {
+      const token = `translate(${dx} ${dy})`;
+      const orig = el.getAttribute('transform');
+      if (orig) el.setAttribute('transform', `${token} ${orig}`);
+      else el.setAttribute('transform', token);
+    }
+    commit();
+    this.deps.onDocChanged();
+  }
+
+  private toUser(p: Point): Point {
+    const { doc, viewport } = this.deps;
+    return stageToUser(p, viewport.state, doc.viewBox!, doc.sizePx!);
+  }
+
+  /** event.target -> selectable node; alt+click walks up one group. */
+  private resolveTarget(e: PointerEvent): Element | null {
+    let el = e.target as Element | null;
+    const svg = this.deps.doc.svg!;
+    while (el && el !== svg) {
+      if (isGraphics(el) || el.tagName === 'g') break;
+      el = el.parentElement;
+    }
+    if (!el || el === svg) return null;
+    if (e.altKey && el.tagName !== 'g' && el.parentElement?.tagName === 'g') {
+      return el.parentElement;
+    }
+    return el;
+  }
+
+  private wire(): void {
+    window.addEventListener('keydown', (e) => {
+      if (e.key === ' ' && !this.spaceDown) {
+        this.spaceDown = true;
+        this.deps.stage.root.style.cursor = 'grab';
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        this.spaceDown = false;
+        this.deps.stage.root.style.cursor = '';
+      }
+    });
+  }
+}

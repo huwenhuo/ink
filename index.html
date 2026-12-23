@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ink — SVG plot editor</title>
+    <link rel="stylesheet" href="/styles/app.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="toolbar">
+        <span class="brand">Ink</span>
+        <button id="btn-open" type="button">Open SVG</button>
+        <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
+        <button id="btn-open-path" type="button" title="Open a file on the server by absolute path; watches it for changes">Open path…</button>
+        <button id="btn-open-local" type="button" title="Open a local file with live reload (Chrome/Edge)" hidden>Open local…</button>
+        <button id="btn-save" type="button" title="Save (Ctrl+S)">Save</button>
+        <span class="sep"></span>
+        <button id="btn-zoom-out" type="button" title="Zoom out (-)">−</button>
+        <span id="zoom-label">100%</span>
+        <button id="btn-zoom-in" type="button" title="Zoom in (+)">+</button>
+        <button id="btn-fit" type="button" title="Zoom to fit (0)">Fit</button>
+        <span id="doc-name" class="doc-name"></span>
+      </header>
+      <div id="workspace">
+        <aside id="tree-panel"></aside>
+        <main id="stage-host">
+          <div id="empty-hint">Drop an SVG file here, or press <b>Open SVG</b></div>
+        </main>
+      </div>
+      <footer id="statusbar">
+        <span id="status-text">No document</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
