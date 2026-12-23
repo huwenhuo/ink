@@ -1,43 +1,62 @@
 # Ink
 
-Modular browser-based SVG plot editor — an Inkscape-lite for figures
-exported from R/ggplot2 and matplotlib, plus a lab-centralized reference
-library service. Design: `2026-12-23_design.md`; log: `LAB_NOTEBOOK.md`.
+**Research writing on the cluster — no Word, no local installs.** Ink is a
+browser app for the whole figure-and-manuscript loop: fix the SVG a
+ggplot2/matplotlib export got wrong, write the paper in markdown with a
+live compiled PDF preview, cut the deck from the same figures, and keep
+one BibTeX library that cites into all of it. Files stay where your data
+already is — open them by path, edit, save back; the editor watches the
+file and reloads when your analysis script re-exports it.
 
-## Run
+## What's in the box
 
-On Bouchet (recommended):
+- **Figures** — an Inkscape-lite for SVGs: select/transform/group, resize
+  handles, style panel, shape tools, path-node editor, inline text edit,
+  drop-in fonts, and outline-text recovery (`A⇝`) that OCRs the
+  converted-to-curves text of PDF-imported figures back into editable
+  `<text>`. Live file link: R re-exports, the tab refreshes, Ctrl+S saves
+  back.
+- **Documents** — markdown with a real PDF preview (pandoc → typst),
+  true page counts, a Nature-style preset, figures placed beside text
+  (`![cap](fig.svg){width=42% placement=left}`), `[@cite]` keys linted
+  against your library, export to PDF/DOCX, a fit-to-N-pages solver, and
+  a self-contained `.tar.gz` bundle that rebuilds anywhere.
+- **Slides** — `style: slides`: a 16:9 deck, one slide per `#` heading,
+  export to PPTX with figures embedded natively.
+- **References** — a BibTeX manager over one canonical `library.bib`:
+  search, `keywords` tags, DOI and PubMed import, surgical per-entry
+  edits (your git diffs stay clean), and a used-references sidebar while
+  writing (jump to citation, flag unknown keys).
+- Everywhere: a file explorer, a command bar (`` ` `` → `help`), undo,
+  and a toolbar that only shows what the current file type needs.
+
+## Quick start
 
 ```bash
-scripts/run-ink.sh                       # builds if needed, serves :5173
-# keep it alive beyond a shell:
-sbatch -p devel -c 1 --mem=2G --time=8:00:00 --wrap scripts/run-ink.sh
+git clone git@github.com:huwenhuo/ink.git && cd ink
+npm install            # Node 20+
+./start.sh             # builds, serves, prints the browser URL
 ```
 
-From your laptop, port-forward to whatever node runs it
-(`squeue`/`scontrol` to find the node):
+Plain SVG editing needs nothing else. Doc/slides/refs modes compile
+server-side and additionally need **pandoc 3.x**, **typst**, and
+**pymupdf** (page counts) — point at them with `INK_PANDOC`,
+`INK_TYPST`, `INK_PY` if they're not on `PATH`.
 
-```bash
-ssh -L 5173:<node>.mghpcc.ycrc.yale.edu:5173 <netid>@bouchet-login.ycrc.yale.edu
-```
+On Yale Bouchet, `./start.sh` prints an Open OnDemand URL
+(`https://ood-bouchet.ycrc.yale.edu/node/<host>/<port>/`) — open it in
+any browser with your Yale login, no SSH tunnel. To expose server files
+to *Open path…* and live reload, run it with
+`INK_FILE_ROOTS=/path/to/your/project` (the repo's own folder is always
+included). Dev mode with hot reload: `npm run dev -- --host`.
 
-then open http://localhost:5173.
+## Layout
 
-Development mode (hot reload): `npm run dev -- --host`
-(on the agent container add `npm_config_cache=/tmp/npm-cache` to installs).
+`src/app/App.ts` orchestrator · `src/core/` doc/view/edit/history/export ·
+`src/modules/` text, text-recovery, doc, cite, refs · `src/ui/` chrome ·
+`plugins/` dev/preview-server file API + pandoc/typst/fit/bundle/refs
+endpoints · `tm/` demo project (figure, report, slides, library).
 
-Then: drag-drop an SVG, or **Open path…** with an absolute path under
-`INK_FILE_ROOTS` — the editor watches that file and refreshes in place
-when R re-exports it. **Ctrl+S** saves back to the linked file. Press
-**`** to focus the command bar; `help` lists commands.
-
-## Scripts
-
-- `npm run dev` / `npm run build` / `npm run preview` / `npm test`
-- `node scripts/gen_stress.mjs` — regenerate the 20k-element fixture
-
-## Status
-
-M0 viewer + live file link: done. See `2026-12-23_design.md` for the
-milestone list (selection/edits, resize, text, images, export/publish,
-refs service).
+Design doc: `2026-12-23_design.md` · running log: `LAB_NOTEBOOK.md` ·
+browser test script: `docs/manual-checklist.md` ·
+`npm test` (vitest) · `npx tsc --noEmit && npm run build`.
