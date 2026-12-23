@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Import BibTeX entries by DOI into tm/refs/library.bib.
+ * Import BibTeX entries by DOI into inkwell/refs/library.bib.
  *   node scripts/import_doi.mjs 10.1038/nrc3305 10.1016/j.immunity.2013.05.012
  * Crossref returns canonical BibTeX (content negotiation); entries whose key
  * already exists are skipped. The M6 refs service will grow this into a UI;
@@ -10,7 +10,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 
 const out = process.argv.includes('--out')
   ? process.argv[process.argv.indexOf('--out') + 1]
-  : new URL('../tm/refs/library.bib', import.meta.url).pathname;
+  : new URL('../inkwell/refs/library.bib', import.meta.url).pathname;
 
 const dois = process.argv.slice(2).filter((a) => /^(10\.\d{4,9}\/\S+)$/.test(a));
 if (dois.length === 0) {

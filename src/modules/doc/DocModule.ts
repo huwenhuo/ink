@@ -216,7 +216,7 @@ export class DocModule {
     this.editor.focus();
   }
 
-  /** Create <repo>/tm/doc/<name>.md from the Nature or slides template and edit it. */
+  /** Create <repo>/inkwell/doc/<name>.md from the Nature or slides template and edit it. */
   async newDoc(kind: 'nature' | 'slides' = 'nature'): Promise<void> {
     const asked = prompt(`New ${kind === 'slides' ? 'slide deck' : 'document'} name (letters, digits, - and _):`, kind === 'slides' ? 'slides' : 'report');
     if (!asked) return;
@@ -230,7 +230,7 @@ export class DocModule {
       this.deps.status('New doc needs the ink file API (run via start.sh)');
       return;
     }
-    const path = `${roots[0]}/tm/doc/${safe}.md`;
+    const path = `${roots[0]}/inkwell/doc/${safe}.md`;
     const template = kind === 'slides'
       ? `---
 title: ${safe.replace(/[_-]/g, ' ')}

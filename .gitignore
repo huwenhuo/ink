@@ -6,4 +6,4 @@ dist/
 .ink-server.log
 
 # private demo project — never publish (manuscripts, library, figures)
-tm/
+inkwell/

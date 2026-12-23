@@ -1,7 +1,7 @@
 /**
  * `ink-api/bundle`: make a doc self-contained for sharing. Stages the saved
  * md + every figure/bib/csl/style it references under a temp tree that
- * mirrors the tm/ layout, adds a Makefile that reproduces the pipeline on
+ * mirrors the inkwell/ layout, adds a Makefile that reproduces the pipeline on
  * any box with pandoc+typst, and tars it next to the doc.
  */
 
@@ -52,14 +52,14 @@ export async function bundleDoc(path: string): Promise<BundleResult> {
     const files = [`doc/${stem}.md`];
     const missing: string[] = [];
 
-    // refs: markdown images + frontmatter bib/csl; keep tm/-relative layout
+    // refs: markdown images + frontmatter bib/csl; keep inkwell/-relative layout
     const refs = new Set<string>();
     for (const m of md.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g)) refs.add(m[1]);
     for (const key of ['bibliography', 'csl']) {
       const v = frontmatterValue(md, key);
       if (v) refs.add(v);
     }
-    const root = dirname(docDir); // tm/
+    const root = dirname(docDir); // inkwell/
     for (const ref of refs) {
       const abs = resolve(docDir, ref);
       if (existsSync(abs) && abs.startsWith(root + sep)) {
@@ -69,7 +69,7 @@ export async function bundleDoc(path: string): Promise<BundleResult> {
         await copyFile(abs, dest);
         files.push(rel);
       } else {
-        // not under tm/ (or missing there): a CSL shipped with ink
+        // not under inkwell/ (or missing there): a CSL shipped with ink
         const t = join(process.cwd(), 'templates', 'csl', basename(ref));
         if (!existsSync(t)) {
           missing.push(ref);

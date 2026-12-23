@@ -3,13 +3,13 @@
 Server: `./start.sh` on the node, then open the printed OOD URL.
 Everything below runs in the browser; compile happens server-side.
 
-1. **Open a doc** — Open path… → `…/repos/ink/tm/doc/report.md` (or URL
+1. **Open a doc** — Open path… → `…/repos/ink/inkwell/doc/report.md` (or URL
    `?open=`). Expect: split view, PDF preview on the right within ~2 s,
    status bar `report.md · 1 / 3 pages`.
 2. **Type** — add a word in the textarea. Status shows `· unsaved`; ~0.5 s
    after you stop, the PDF refreshes. Ctrl+S saves to disk (status
    `Saved → …`); editing the file in a shell reloads it (watcher).
-3. **New doc** — ¶ button → name → creates `tm/doc/<name>.md` from the
+3. **New doc** — ¶ button → name → creates `inkwell/doc/<name>.md` from the
    Nature template and opens it.
 4. **Figure wrap** — the `![…](../figure/002_spider.svg){width=42%
    placement=left}` line puts the figure left with prose flowing beside
@@ -25,7 +25,7 @@ Everything below runs in the browser; compile happens server-side.
    containing "par" (author+year beside each, title on hover); Tab accepts
    and closes the bracket; keep typing to filter. Needs the bibliography
    loaded (status bar shows no "bibliography … not loaded" warning).
-6. **Export** — Export PDF → `tm/doc/pdf_files/report.pdf`;
+6. **Export** — Export PDF → `inkwell/doc/pdf_files/report.pdf`;
    Export DOCX → `pdf_files/report.docx` (open in Word/LibreOffice:
    citations resolved, bibliography present, SVG embedded).
 7. **Fit** — paste ~40 filler paragraphs into report.md, set
@@ -33,18 +33,18 @@ Everything below runs in the browser; compile happens server-side.
    knob changes (figures/margins/font) with Apply/Dismiss. Apply edits the
    source (unsaved — review, Ctrl+S). If knobs can't reach the target it
    says how many words to trim instead of lying.
-8. **Bundle** — Bundle button → `tm/doc/report-bundle.tar.gz`;
+8. **Bundle** — Bundle button → `inkwell/doc/report-bundle.tar.gz`;
    `tar -tzf` shows doc/, figure/, refs/, ink/ (csl+lua+style+fonts),
    Makefile. On any box with pandoc+typst:
    `make pdf PANDOC=… TYPST=…` rebuilds the PDF.
-9. **Slides** — open `tm/doc/slides.md` (`style: slides`): preview is a
+9. **Slides** — open `inkwell/doc/slides.md` (`style: slides`): preview is a
    16:9 deck, one slide per `#` heading. `Export PPTX` →
    `pdf_files/slides.pptx` (opens in PowerPoint 2016+; SVG figure embeds
    natively).
 10. **Commands** (bottom bar): `export pdf` · `export docx` ·
     `export pptx` · `fit 2` · `bundle` · `cite pardoll` ·
     `new doc mynote` · `refs` · `import doi <doi>` · `help`.
-11. **Reference manager** — 📚 button: loads `tm/refs/library.bib`.
+11. **Reference manager** — 📚 button: loads `inkwell/refs/library.bib`.
     Search `Pardoll`; click an entry → edit a field → Apply → Save →
     check the file in a shell (only that entry changed). Click a tag chip
     to filter; add tags via the `keywords` field.

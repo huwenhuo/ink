@@ -159,7 +159,7 @@ export class RefsModule {
       this.deps.status('refs needs the ink file API (run via start.sh)');
       return;
     }
-    await this.loadPath(`${roots[0]}/tm/refs/library.bib`);
+    await this.loadPath(`${roots[0]}/inkwell/refs/library.bib`);
   }
 
   private async loadPath(path: string): Promise<void> {
