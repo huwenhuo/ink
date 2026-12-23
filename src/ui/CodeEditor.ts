@@ -350,6 +350,7 @@ export class CodeEditor {
           crosshairCursor(),
           highlightActiveLine(),
           highlightSelectionMatches(),
+          EditorView.lineWrapping, // prose = one long line per paragraph; never scroll sideways
           syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           keymap.of([
             ...closeBracketsKeymap,
