@@ -6,6 +6,7 @@
 
 import { DocumentModel } from '../core/doc/DocumentModel';
 import { FsaFileLink, FileWatcher, ServerFileLink, type FileLink } from '../core/doc/FileLink';
+import { ResizeTool } from '../core/edit/ResizeTool';
 import { SelectTool } from '../core/edit/SelectTool';
 import { Selection } from '../core/edit/Selection';
 import {
@@ -22,7 +23,15 @@ import { BboxIndex } from '../core/view/bboxes';
 import { Overlay } from '../core/view/Overlay';
 import { Stage } from '../core/view/Stage';
 import { Viewport } from '../core/view/Viewport';
+import { DocModule } from '../modules/doc/DocModule';
+import { RefsModule } from '../modules/refs/RefsModule';
+import { NodeModule } from '../modules/nodes/NodeModule';
+import { TextRecoverModule } from '../modules/textrecover/TextRecoverModule';
+import { ShapesModule } from '../modules/shapes/ShapesModule';
+import { TextModule } from '../modules/text/TextModule';
 import { CommandBar } from '../ui/CommandBar';
+import { FileBrowser } from '../ui/FileBrowser';
+import { FilePanel } from '../ui/FilePanel';
 import { EditPanel } from '../ui/EditPanel';
 import { ElementTree } from '../ui/ElementTree';
 
@@ -38,6 +47,16 @@ export class App {
   private tool: SelectTool;
   private tree: ElementTree;
   private cmdBar: CommandBar;
+  private resize: ResizeTool;
+  private text: TextModule;
+  private shapes: ShapesModule;
+  private nodes: NodeModule;
+  private recover: TextRecoverModule;
+  private docs: DocModule;
+  private refs: RefsModule;
+  private browser: FileBrowser;
+  private files: FilePanel;
+  private lastDir = '';
 
   private hint: HTMLElement;
   private zoomLabel: HTMLElement;
@@ -69,10 +88,89 @@ export class App {
       bboxIndex: this.bboxIndex,
       history: this.history,
       onDocChanged: () => this.onDocChanged(),
+      status: (t) => this.setStatus(t),
     });
 
     this.tree = new ElementTree(document.getElementById('tree-panel')!, this.selection);
-    new EditPanel(document.getElementById('edit-panel')!, this.selection);
+    this.resize = new ResizeTool({
+      doc: this.doc,
+      stage: this.stage,
+      viewport: this.viewport,
+      selection: this.selection,
+      overlay: this.overlay,
+      history: this.history,
+      onDocChanged: () => this.onDocChanged(),
+    });
+    this.text = new TextModule({
+      doc: this.doc,
+      stage: this.stage,
+      viewport: this.viewport,
+      selection: this.selection,
+      history: this.history,
+      onDocChanged: () => this.onDocChanged(),
+      status: (t) => this.setStatus(t),
+    });
+    new EditPanel(document.getElementById('edit-panel')!, this.selection, {
+      doc: this.doc,
+      history: this.history,
+      onDocChanged: () => this.onDocChanged(),
+    });
+    this.shapes = new ShapesModule({
+      doc: this.doc,
+      stage: this.stage,
+      viewport: this.viewport,
+      selection: this.selection,
+      history: this.history,
+      onDocChanged: () => this.onDocChanged(),
+      status: (t) => this.setStatus(t),
+    });
+    this.nodes = new NodeModule({
+      doc: this.doc,
+      stage: this.stage,
+      viewport: this.viewport,
+      selection: this.selection,
+      overlay: this.overlay,
+      history: this.history,
+      onDocChanged: () => this.onDocChanged(),
+      status: (t) => this.setStatus(t),
+    });
+    this.recover = new TextRecoverModule({
+      doc: this.doc,
+      history: this.history,
+      onDocChanged: () => this.onDocChanged(),
+      status: (t) => this.setStatus(t),
+    });
+    this.docs = new DocModule({
+      host,
+      status: (t) => this.setStatus(t),
+      onActiveChanged: (active) => {
+        document.getElementById('app')?.classList.toggle('doc-mode', active);
+        this.applyMode();
+      },
+    });
+    this.refs = new RefsModule({
+      host,
+      status: (t) => this.setStatus(t),
+      onActiveChanged: (active) => {
+        document.getElementById('app')?.classList.toggle('refs-mode', active);
+        this.applyMode();
+      },
+    });
+    this.browser = new FileBrowser((path) => {
+      const cut = path.lastIndexOf('/');
+      if (cut > 0) this.lastDir = path.slice(0, cut);
+      if (/\.bib$/i.test(path)) {
+        this.files.setActive(path);
+        void this.refs.openPicked(path);
+        return;
+      }
+      void this.openByPath(path);
+    });
+    this.refs.setPicker(() => void this.browser.open(this.lastDir));
+    this.files = new FilePanel((path) => {
+      if (/\.bib$/i.test(path)) void this.refs.openPicked(path);
+      else void this.openByPath(path);
+    });
     this.cmdBar = new CommandBar({
       fit: () => this.fit(),
       zoom: (factor) => {
@@ -112,16 +210,62 @@ export class App {
         if (ctx) lowerSelection(ctx);
       },
       selectAll: () => {
-        if (this.doc.isEmpty || !this.doc.viewBox) return;
-        const vb = this.doc.viewBox;
-        this.selection.set(this.bboxIndex.query({ x: vb.x, y: vb.y, width: vb.width, height: vb.height }));
+        if (this.doc.isEmpty) return;
+        this.selection.set(this.bboxIndex.query({ x: -1e9, y: -1e9, width: 2e9, height: 2e9 }));
       },
       clearSelection: () => this.selection.clear(),
       openPath: (path) => void this.openByPath(path),
       save: () => void this.save(),
+      docCommand: (verb, arg) => {
+        if (verb === 'newdoc') {
+          if (!/^[A-Za-z0-9_-]+$/.test(arg)) {
+            this.setStatus('new doc name: letters, digits, - and _');
+            return true;
+          }
+          void this.docs.newDocNamed(arg);
+          return true;
+        }
+        if (verb === 'refs') {
+          if (!this.refs.active) this.docs.exit();
+          void this.refs.toggle();
+          return true;
+        }
+        if (verb === 'import') {
+          const m = /^doi\s+(\S+)$/.exec(arg);
+          if (m) void this.refs.importDoi(m[1]);
+          else this.setStatus('usage: import doi <doi>');
+          return true;
+        }
+        if (!this.docs.active) return false;
+        switch (verb) {
+          case 'export':
+            if (arg === 'docx') this.docs.exportDocx();
+            else if (arg === 'pptx') this.docs.exportPptx();
+            else this.docs.exportPdf();
+            return true;
+          case 'fit': {
+            const n = parseInt(arg, 10);
+            if (Number.isFinite(n) && n >= 1) void this.docs.fitTo(n);
+            return true;
+          }
+          case 'bundle':
+            void this.docs.bundleDoc();
+            return true;
+          case 'cite':
+            this.docs.searchCite(arg);
+            return true;
+          default:
+            return false;
+        }
+      },
       status: (text) => this.setStatus(text),
     });
     window.addEventListener('keydown', (e) => {
+      if (e.key === '\\' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        this.toggleFiles();
+        return;
+      }
       if (e.key === '`' && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         this.cmdBar.focus();
@@ -136,14 +280,28 @@ export class App {
     this.viewport.on('change', () => {
       this.updateZoomLabel();
       this.overlay.drawSelection(this.selection, this.stage);
+      this.nodes.sync();
     });
     this.selection.on('change', () => {
+      this.nodes.syncSelection();
       this.overlay.drawSelection(this.selection, this.stage);
       this.updateStatusFromDoc();
     });
+
+    this.applyMode(); // initial toolbar = "empty" until a file opens
+    // ./start.sh FIG.svg appends ?open=/abs/path to the URL.
+    const autoOpen = new URLSearchParams(window.location.search).get('open');
+    if (autoOpen) void this.openByPath(autoOpen);
   }
 
   openText(name: string, text: string, link: FileLink | null = null): void {
+    if (/\.(md|markdown)$/i.test(name)) {
+      this.refs.exit();
+      this.docs.enter(name, text, link);
+      return;
+    }
+    if (this.docs.active) this.docs.exit();
+    this.refs.exit();
     const result = this.doc.load(text, name);
     if (!result.ok) {
       this.setStatus(`Could not open ${name}: ${result.error}`);
@@ -162,10 +320,42 @@ export class App {
     }
     this.setLink(link);
     this.updateStatusFromDoc();
+    this.applyMode();
+  }
+
+  /** The editing context the toolbar follows (data-modes in index.html). */
+  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' {
+    if (this.refs.active) return 'refs';
+    if (this.docs.active) return 'doc';
+    if (!this.doc.isEmpty) return 'svg';
+    return 'empty';
+  }
+
+  /** Show only the toolbar controls whose data-modes include the context. */
+  private applyMode(): void {
+    const mode = this.computeMode();
+    for (const el of document.querySelectorAll<HTMLElement>('#toolbar [data-modes]')) {
+      if (el.id === 'btn-open-local') continue; // stays feature-gated (hidden attr)
+      el.hidden = !(el.dataset.modes ?? '').split(' ').includes(mode);
+    }
+    this.hint.style.display = mode === 'empty' ? 'flex' : 'none'; // start screen
+    // the toolbar is editing chrome — the start screen replaces it entirely
+    const toolbar = document.getElementById('toolbar');
+    if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
+  }
+
+  private toggleFiles(): void {
+    document.getElementById('app')?.classList.toggle('files-off');
+  }
+
+  private async toggleRefs(): Promise<void> {
+    if (!this.refs.active) this.docs.exit();
+    await this.refs.toggle();
   }
 
   /** Open a server-side file by absolute path and watch it for changes. */
   async openByPath(path: string): Promise<void> {
+    this.files.setActive(path.trim());
     const link = new ServerFileLink(path.trim());
     try {
       const text = await link.read();
@@ -192,6 +382,10 @@ export class App {
 
   /** Save to the linked file, or download when unlinked. */
   async save(): Promise<void> {
+    if (this.docs.active) {
+      await this.docs.save();
+      return;
+    }
     if (this.doc.isEmpty) return;
     const text = this.doc.serialize();
     if (!this.link) {
@@ -232,6 +426,7 @@ export class App {
   private onDocChanged(): void {
     this.bboxIndex?.invalidate();
     this.overlay.drawSelection(this.selection, this.stage);
+    this.nodes.sync();
     this.tree.refresh();
   }
 
@@ -280,11 +475,36 @@ export class App {
       this.fileInput.value = '';
     });
     document.getElementById('btn-open-path')!.addEventListener('click', () => {
-      const path = window.prompt('Absolute path to an SVG the editor can read:');
-      if (path) void this.openByPath(path);
+      void this.browser.open(this.lastDir || undefined);
     });
     document.getElementById('btn-open-local')!.addEventListener('click', () => void this.openLocal());
     document.getElementById('btn-save')!.addEventListener('click', () => void this.save());
+    document.getElementById('btn-text')!.addEventListener('click', () => {
+      if (this.doc.isEmpty) this.setStatus('Open a document first');
+      else this.text.enterAddMode();
+    });
+    for (const [id, kind] of [
+      ['btn-rect', 'rect'],
+      ['btn-ellipse', 'ellipse'],
+      ['btn-line', 'line'],
+    ] as const) {
+      document.getElementById(id)!.addEventListener('click', () => {
+        if (this.doc.isEmpty) this.setStatus('Open a document first');
+        else this.shapes.startTool(kind);
+      });
+    }
+    document.getElementById('btn-nodes')!.addEventListener('click', () => this.nodes.toggle());
+    document
+      .getElementById('btn-recover')!
+      .addEventListener('click', () => void this.recover.convertAll());
+    document.getElementById('btn-doc')!.addEventListener('click', () => void this.docs.newDoc());
+    document.getElementById('btn-files')!.addEventListener('click', () => this.toggleFiles());
+    document.getElementById('btn-refs')!.addEventListener('click', () => void this.toggleRefs());
+    // start-screen cards (empty state)
+    document.getElementById('start-svg')!.addEventListener('click', () => document.getElementById('btn-open')!.click());
+    document.getElementById('start-doc')!.addEventListener('click', () => void this.docs.newDoc());
+    document.getElementById('start-slides')!.addEventListener('click', () => void this.docs.newDoc('slides'));
+    document.getElementById('start-refs')!.addEventListener('click', () => void this.toggleRefs());
     document.getElementById('btn-fit')!.addEventListener('click', () => this.fit());
     document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
       const { width, height } = this.stage.stageSize;
@@ -312,7 +532,21 @@ export class App {
     let panning = false;
     let last = { x: 0, y: 0 };
 
+    stageEl.addEventListener('dblclick', (e) => {
+      if (!this.text.handleDblClick(e)) this.nodes.enterOnDblClick(e);
+    });
+
     stageEl.addEventListener('pointerdown', (e) => {
+      if (this.nodes.tryStart(e)) {
+        stageEl.setPointerCapture(e.pointerId);
+        return; // node markers own the drag while node mode is on
+      }
+      if (this.text.tryPlaceText(e)) return; // "T" mode claims the next click
+      if (this.shapes.tryStart(e)) {
+        stageEl.setPointerCapture(e.pointerId);
+        return; // shape tool claims the drag
+      }
+      if (this.resize.tryStart(e)) return; // handles capture on the stage
       const wantPan = e.button === 1 || this.tool.spaceDown;
       if (wantPan) {
         panning = true;
@@ -326,6 +560,18 @@ export class App {
       }
     });
     stageEl.addEventListener('pointermove', (e) => {
+      if (this.nodes.dragging) {
+        this.nodes.onPointerMove(e);
+        return;
+      }
+      if (this.shapes.drawing) {
+        this.shapes.onPointerMove(e);
+        return;
+      }
+      if (this.resize.active) {
+        this.resize.onPointerMove(e);
+        return;
+      }
       if (panning) {
         this.viewport.pan(e.clientX - last.x, e.clientY - last.y);
         last = { x: e.clientX, y: e.clientY };
@@ -338,6 +584,9 @@ export class App {
         panning = false;
         stageEl.classList.remove('panning');
       }
+      this.nodes.onPointerUp();
+      this.shapes.onPointerUp(e);
+      this.resize.onPointerUp(e);
       this.tool.onPointerUp(e);
       if (stageEl.hasPointerCapture(e.pointerId)) stageEl.releasePointerCapture(e.pointerId);
     };
@@ -400,8 +649,17 @@ export class App {
         };
         const [dx, dy] = d[key] ?? [0, 0];
         this.tool.nudge(dx, dy);
+      } else if (key === 'tab') {
+        e.preventDefault(); // don't move focus to the browser chrome
+        this.tool.cycleBelow(e.shiftKey ? -1 : 1);
       } else if (key === 'escape') {
+        this.browser.close();
+        this.shapes.cancel();
+        this.nodes.exit();
+        this.text.cancelAddMode();
         this.selection.clear();
+      } else if (key === 'n') {
+        this.nodes.toggle();
       } else if (key === '+' || key === '=') {
         const { width, height } = this.stage.stageSize;
         this.viewport.zoomCenter(width, height, 1.25);

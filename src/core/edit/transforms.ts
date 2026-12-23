@@ -18,6 +18,35 @@ export interface Matrix {
 
 export const IDENTITY: Matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
+/** Invert an affine 2D matrix; null when singular (zero determinant). */
+export function invert(m: Matrix): Matrix | null {
+  const det = m.a * m.d - m.b * m.c;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  return {
+    a: m.d / det,
+    b: -m.b / det,
+    c: -m.c / det,
+    d: m.a / det,
+    e: (m.c * m.f - m.d * m.e) / det,
+    f: (m.b * m.e - m.a * m.f) / det,
+  };
+}
+
+/** Scale about an anchor point, as a matrix in the same space. */
+export function scaleAbout(sx: number, sy: number, ax: number, ay: number): Matrix {
+  return multiply(
+    multiply({ a: 1, b: 0, c: 0, d: 1, e: ax, f: ay }, { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 }),
+    { a: 1, b: 0, c: 0, d: 1, e: -ax, f: -ay },
+  );
+}
+
+/** Conjugate a root-space edit into a parent space: P^-1 * M * P. */
+export function intoParentSpace(rootMatrix: Matrix, parentCtm: Matrix): Matrix | null {
+  const inv = invert(parentCtm);
+  if (!inv) return null;
+  return multiply(multiply(inv, rootMatrix), parentCtm);
+}
+
 export function multiply(m1: Matrix, m2: Matrix): Matrix {
   return {
     a: m1.a * m2.a + m1.c * m2.b,

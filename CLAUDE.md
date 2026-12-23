@@ -57,5 +57,30 @@ save-back) · `services/refs/` separate deployable (planned) ·
 ## Status & next steps
 
 Done: M0 viewer, live file link + reload + save-back, M1 selection /
-structural edits / undo / element tree. Next: M2 resize handles + style
-panel, then M3 text module. See the milestone list in `2026-12-23_design.md`.
+structural edits / undo / element tree, M2 resize handles + style panel +
+command bar, M3 text module (dbl-click inline edit, "T" place-text,
+tspan-aware commit), server file browser (Open path…), shape tools
+(rect/ellipse/line), path node editor (N key; `core/edit/pathdata.ts`),
+drop-in fonts (public/fonts/ → @font-face + dropdown; Yale2024 installed —
+typst needs the OTF-internal name "Yale 2024"; fonts.css emits both),
+text recovery (A⇝ button; `modules/textrecover/` — bitmap-IoU glyph OCR of
+PDF-import outline text → editable `<text font-family="Yale 2024">`;
+recognition fonts include Nimbus Sans = Inkscape's Helvetica substitute),
+doc mode (¶ button / open a .md; `modules/doc/` + `modules/cite/` +
+`plugins/ink-{compile,fit,bundle}.ts`): markdown + live compiled-PDF preview
+with real page counts, Nature preset, figures via `{width=42%
+placement=left}` (typst grid — no side floats in typst), Cite panel +
+parseBib + unknown-key lint, DOCX export, fit-to-N-pages solver, tar.gz
+bundle, commands `export|fit <n>|bundle|cite|new doc`. Slides:
+`style: slides` preset (16:9, one slide per `#` heading) + `export pptx`
+(Office exports skip ink-figures.lua — its typst RawBlocks would drop the
+figures). M6-lite refs manager (📚 button; `modules/refs/` +
+`plugins/ink-refs.ts`): library.bib with surgical span edits (cite/bibEdit),
+tags, DOI + PubMed import (routes sit BEFORE the isAllowed path gate),
+used-refs sidebar in doc mode, commands `refs` / `import doi <doi>`. Toolbar is mode-aware: controls declare `data-modes` (svg/doc/refs/empty), App.applyMode shows the matching set.
+Browser test script: `docs/manual-checklist.md`.
+Access: `./start.sh` on the node, then
+`https://ood-bouchet.ycrc.yale.edu/node/<host>/5173/` (docs/jupyter-proxy.md).
+Next: browser-test doc mode, then node-insert/delete + snapping, M4 images,
+M5 export + publish, M6 refs service.
+See the milestone list in `2026-12-23_design.md`.

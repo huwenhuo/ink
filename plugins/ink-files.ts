@@ -1,8 +1,20 @@
 /**
  * Dev/preview-server file API powering "open by path" + live reload:
+ *   GET  /ink-api/roots           -> allowed root directories
+ *   GET  /ink-api/fonts           -> custom font families (from public/fonts/)
+ *   GET  /ink-api/fonts.css       -> @font-face rules for those fonts
+ *   GET  /ink-api/ls?path=DIR     -> {path, dirs, files[{name,size,mtimeMs}]} (.svg/.md)
  *   GET  /ink-api/stat?path=...   -> {mtimeMs, size}
- *   GET  /ink-api/file?path=...   -> file bytes
- *   POST /ink-api/file?path=...   -> write .svg back
+ *   GET  /ink-api/file?path=...   -> file bytes (content-type by extension)
+ *   POST /ink-api/file?path=...   -> write .svg/.md back
+ *   POST /ink-api/compile?path=<md>&to=pdf|docx[&final=1]
+ *                                 -> body = current markdown text; runs
+ *                                    pandoc->typst->pdf (see ink-compile.ts),
+ *                                    returns {ok, pages?, errors?, out?}
+ *   POST /ink-api/fit?path=<md>&pages=N
+ *                                 -> body = markdown; knob loop (ink-fit.ts)
+ *                                    -> {ok, pagesBefore/After, md?, proposal}
+ *   POST /ink-api/bundle?path=<md> -> tar.gz of doc+figures+bib+Makefile
  *
  * Restricted to roots: the repo cwd plus colon-separated INK_FILE_ROOTS
  * (e.g. INK_FILE_ROOTS=/nfs/roberts/project/pi_das75/wh523). The server runs
@@ -10,14 +22,17 @@
  * level as the shell — the root allowlist is defense, not a sandbox.
  */
 
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, resolve, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { extname, dirname, join, resolve, sep } from 'node:path';
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite';
+import { compileDoc } from './ink-compile';
 
 const MAX_BYTES = 64 * 1024 * 1024;
 
 function allowedRoots(): string[] {
-  return [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)].map((p) => resolve(p));
+  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)];
+  return [...new Set(roots.map((p) => resolve(p)))];
 }
 
 function isAllowed(rawPath: string): boolean {
@@ -31,8 +46,137 @@ type MinimalResponse = {
   end(body?: string | Uint8Array): void;
 };
 
-async function handler(req: Connect.IncomingMessage, res: MinimalResponse): Promise<void> {
+const MIME: Record<string, string> = {
+  '.svg': 'image/svg+xml',
+  '.md': 'text/markdown; charset=utf-8',
+  '.bib': 'application/x-bibtex; charset=utf-8',
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const FONT_FORMATS: Record<string, string> = {
+  ttf: 'truetype',
+  otf: 'opentype',
+  woff: 'woff',
+  woff2: 'woff2',
+  ttc: 'truetype-collection',
+};
+
+const WEIGHTS: Record<string, string> = {
+  thin: '100',
+  hairline: '100',
+  extralight: '200',
+  ultralight: '200',
+  light: '300',
+  regular: '400',
+  normal: '400',
+  medium: '500',
+  semibold: '600',
+  demibold: '600',
+  bold: '700',
+  extrabold: '800',
+  ultrabold: '800',
+  black: '900',
+  heavy: '900',
+};
+
+/**
+ * Filename-derived family -> the font's INTERNAL family name. Typst's font
+ * book (doc compile, SVG text inside it) matches internal names only, so
+ * `Yale2024-Regular.otf` must also be reachable as "Yale 2024" or embedded
+ * figures silently fall back to the default serif in the PDF preview.
+ */
+const FAMILY_ALIASES: Record<string, string> = {
+  Yale2024: 'Yale 2024',
+};
+
+/** `YaleFranklin-LightItalic.ttf` -> family "Yale Franklin", 300, italic. */
+function fontMeta(file: string) {
+  const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase();
+  const base = file.replace(/\.[^.]+$/, '');
+  const words = base
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const nameWords: string[] = [];
+  let weight = '';
+  let style = 'normal';
+  for (const w of words) {
+    const low = w.toLowerCase();
+    if (low === 'italic' || low === 'oblique') style = 'italic';
+    else if (WEIGHTS[low]) weight = WEIGHTS[low];
+    else nameWords.push(w);
+  }
+  return {
+    family: nameWords.join(' ') || base,
+    weight,
+    style,
+    format: FONT_FORMATS[ext] ?? 'truetype',
+    file,
+  };
+}
+
+async function scanFonts(): Promise<ReturnType<typeof fontMeta>[]> {
+  try {
+    const entries = await readdir(join(process.cwd(), 'public', 'fonts'));
+    return entries
+      .filter((f) => /\.(ttf|otf|woff2?|ttc)$/i.test(f))
+      .map((f) => fontMeta(f))
+      .sort((a, b) => a.family.localeCompare(b.family));
+  } catch {
+    return [];
+  }
+}
+
+async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base: string): Promise<void> {
   const url = new URL(req.url ?? '', 'http://ink.local');
+  if (url.pathname === '/ink-api/roots') {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(allowedRoots()));
+    return;
+  }
+  if (url.pathname === '/ink-api/fonts' || url.pathname === '/ink-api/fonts.css') {
+    const faces = await scanFonts();
+    if (url.pathname === '/ink-api/fonts') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify([...new Set(faces.map((f) => FAMILY_ALIASES[f.family] ?? f.family))]));
+      return;
+    }
+    const prefix = base === '/' ? '' : base.replace(/\/+$/, '');
+    const face = (family: string, m: (typeof faces)[number]) =>
+      `@font-face { font-family: '${family}'; src: url('${prefix}/fonts/${encodeURIComponent(m.file)}') format('${m.format}');${m.weight ? ` font-weight: ${m.weight};` : ''} font-style: ${m.style}; }`;
+    const css = faces
+      .flatMap((m) => {
+        const alias = FAMILY_ALIASES[m.family];
+        return alias ? [face(m.family, m), face(alias, m)] : [face(m.family, m)];
+      })
+      .join('\n');
+    res.setHeader('content-type', 'text/css');
+    res.end(css);
+    return;
+  }
+  if (url.pathname === '/ink-api/refs/doi' && req.method === 'POST') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const doi = String((JSON.parse(Buffer.concat(chunks).toString('utf8')) as { doi?: string }).doi ?? '');
+    const { importDoi } = await import('./ink-refs');
+    const result = await importDoi(doi);
+    res.statusCode = result.ok ? 200 : 422;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(result));
+    return;
+  }
+  if (url.pathname === '/ink-api/refs/pubmed' && req.method === 'GET') {
+    const { pubmedSearch } = await import('./ink-refs');
+    const result = await pubmedSearch(url.searchParams.get('query') ?? '');
+    res.statusCode = result.ok ? 200 : 422;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(result));
+    return;
+  }
+
   const path = url.searchParams.get('path') ?? '';
   if (!path || !isAllowed(path)) {
     res.statusCode = 403;
@@ -40,7 +184,30 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse): Prom
     return;
   }
   try {
-    if (url.pathname === '/ink-api/stat') {
+    if (url.pathname === '/ink-api/ls') {
+      const s = await stat(path);
+      if (!s.isDirectory()) {
+        res.statusCode = 400;
+        res.end('not a directory');
+        return;
+      }
+      const entries = await readdir(path, { withFileTypes: true });
+      const dirs = entries
+        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+        .map((e) => e.name)
+        .sort((a, b) => a.localeCompare(b));
+      const fileInfos = await Promise.all(
+        entries
+          .filter((e) => e.isFile() && !e.name.startsWith('.') && /\.(svg|md|bib)$/i.test(e.name))
+          .map(async (e) => {
+            const fs = await stat(join(path, e.name)).catch(() => null);
+            return { name: e.name, size: fs?.size ?? 0, mtimeMs: fs?.mtimeMs ?? 0 };
+          }),
+      );
+      const files = fileInfos.sort((a, b) => a.name.localeCompare(b.name));
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ path: resolve(path), dirs, files }));
+    } else if (url.pathname === '/ink-api/stat') {
       const s = await stat(path);
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ mtimeMs: s.mtimeMs, size: s.size }));
@@ -51,12 +218,54 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse): Prom
         res.end('file too large');
         return;
       }
-      res.setHeader('content-type', 'image/svg+xml');
+      res.setHeader('content-type', MIME[extname(path).toLowerCase()] ?? 'application/octet-stream');
       res.end(await readFile(path));
-    } else if (url.pathname === '/ink-api/file' && req.method === 'POST') {
-      if (!path.toLowerCase().endsWith('.svg')) {
+    } else if (url.pathname === '/ink-api/compile' && req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const md = Buffer.concat(chunks).toString('utf8');
+      const toParam = url.searchParams.get('to');
+      const to = toParam === 'docx' || toParam === 'pptx' ? toParam : 'pdf';
+      const final = url.searchParams.get('final') === '1';
+      if (!/\.md$/i.test(path)) {
         res.statusCode = 400;
-        res.end('only .svg writes are allowed');
+        res.end('compile needs a .md path');
+        return;
+      }
+      const result = await compileDoc(path, md, to, final);
+      res.statusCode = result.ok ? 200 : 422;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
+    } else if (url.pathname === '/ink-api/fit' && req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const md = Buffer.concat(chunks).toString('utf8');
+      const target = parseInt(url.searchParams.get('pages') ?? '2', 10);
+      if (!/\.md$/i.test(path) || !(target >= 1)) {
+        res.statusCode = 400;
+        res.end('fit needs a .md path and pages=N');
+        return;
+      }
+      const { fitDoc } = await import('./ink-fit');
+      const result = await fitDoc(path, md, target);
+      res.statusCode = result.ok ? 200 : 422;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
+    } else if (url.pathname === '/ink-api/bundle' && req.method === 'POST') {
+      if (!/\.md$/i.test(path)) {
+        res.statusCode = 400;
+        res.end('bundle needs a .md path');
+        return;
+      }
+      const { bundleDoc } = await import('./ink-bundle');
+      const result = await bundleDoc(path);
+      res.statusCode = result.ok ? 200 : 422;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
+    } else if (url.pathname === '/ink-api/file' && req.method === 'POST') {
+      if (!/\.(svg|md|bib)$/i.test(path)) {
+        res.statusCode = 400;
+        res.end('only .svg/.md/.bib writes are allowed');
         return;
       }
       const chunks: Buffer[] = [];
@@ -80,13 +289,16 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse): Prom
   }
 }
 
-function middleware(): Connect.NextHandleFunction {
+function middleware(base: string): Connect.NextHandleFunction {
+  const prefix = base === '/' ? '' : base.replace(/\/+$/, '');
   return (req, res, next) => {
-    if (!(req.url ?? '').startsWith('/ink-api/')) {
+    const url = req.url ?? '';
+    if (!url.startsWith(`${prefix}/ink-api/`)) {
       next();
       return;
     }
-    handler(req, res).catch(next);
+    req.url = url.slice(prefix.length); // handler matches plain /ink-api/*
+    handler(req, res, prefix).catch(next);
   };
 }
 
@@ -94,10 +306,28 @@ export function inkFiles(): Plugin {
   return {
     name: 'ink-files',
     configureServer(server: ViteDevServer) {
-      server.middlewares.use(middleware());
+      server.middlewares.use(middleware(server.config.base));
     },
     configurePreviewServer(server: PreviewServer) {
-      server.middlewares.use(middleware());
+      // OOD's proxy has been observed serving stale HTML; forbid caching at
+      // every layer (assets are small and content-hashed anyway).
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? '').split('?')[0];
+        const base = server.config.base;
+        if (url === base || url === `${base}index.html`) {
+          try {
+            const html = readFileSync(join(server.config.root, server.config.build.outDir, 'index.html'), 'utf8');
+            res.setHeader('Cache-Control', 'no-store, must-revalidate');
+            res.setHeader('Content-Type', 'text/html');
+            res.end(html);
+            return;
+          } catch {
+            /* dist missing — let vite answer */
+          }
+        }
+        next();
+      });
+      server.middlewares.use(middleware(server.config.base));
     },
   };
 }

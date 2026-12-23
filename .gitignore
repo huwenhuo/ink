@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.log
 .ipynb_checkpoints/
+.ink-server.pid
+.ink-server.log

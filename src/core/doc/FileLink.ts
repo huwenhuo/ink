@@ -5,6 +5,23 @@
  * the File System Access API (local Chrome/Edge).
  */
 
+/** /ink-api URL, resolved against the deploy base (Jupyter/OOD subpath proxies). */
+export function apiUrl(route: string): string {
+  const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+  return `${base}/ink-api/${route}`;
+}
+
+/** Font families provided by files dropped into public/fonts/. */
+export async function apiFontFamilies(): Promise<string[]> {
+  try {
+    const r = await fetch(apiUrl('fonts'));
+    if (!r.ok) return [];
+    return (await r.json()) as string[];
+  } catch {
+    return [];
+  }
+}
+
 export interface FileStat {
   mtimeMs: number;
   size: number;
@@ -28,24 +45,43 @@ export class ServerFileLink implements FileLink {
   }
 
   async stat(): Promise<FileStat | null> {
-    const r = await fetch(`/ink-api/stat?path=${encodeURIComponent(this.path)}`);
+    const r = await fetch(`${apiUrl('stat')}?path=${encodeURIComponent(this.path)}`);
     if (!r.ok) return null;
     return (await r.json()) as FileStat;
   }
 
   async read(): Promise<string> {
-    const r = await fetch(`/ink-api/file?path=${encodeURIComponent(this.path)}`);
+    const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(this.path)}`);
     if (!r.ok) throw new Error(`read failed (HTTP ${r.status})`);
     return r.text();
   }
 
   async write(text: string): Promise<void> {
-    const r = await fetch(`/ink-api/file?path=${encodeURIComponent(this.path)}`, {
+    const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(this.path)}`, {
       method: 'POST',
       body: text,
     });
     if (!r.ok) throw new Error(`save failed (HTTP ${r.status})`);
   }
+}
+
+export interface DirListing {
+  path: string;
+  dirs: string[];
+  files: { name: string; size: number; mtimeMs: number }[];
+}
+
+/** Server-side directory listing for the Open-from-server browser. */
+export async function listDir(path: string): Promise<DirListing> {
+  const r = await fetch(`${apiUrl('ls')}?path=${encodeURIComponent(path)}`);
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+  return (await r.json()) as DirListing;
+}
+
+export async function apiRoots(): Promise<string[]> {
+  const r = await fetch(apiUrl('roots'));
+  if (!r.ok) throw new Error(`roots failed (HTTP ${r.status})`);
+  return (await r.json()) as string[];
 }
 
 /** Minimal typing for the parts of the File System Access API we use. */

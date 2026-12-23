@@ -1,0 +1,175 @@
+/**
+ * Persistent left file explorer: allowed roots (from the file API), lazy
+ * directory tree, .svg/.md/.bib clickable, everything else hidden.
+ * Defaults to the repo root, remembers the last folder across reloads.
+ * The modal FileBrowser stays for "Open path…"; this is the always-there
+ * companion.
+ */
+
+import { apiRoots, listDir, type DirListing } from '../core/doc/FileLink';
+
+const LS_KEY = 'ink.filePanel.dir.v2'; // v2: default changed from <root>/tm to repo root
+
+export class FilePanel {
+  private root: HTMLElement;
+  private treeEl: HTMLDivElement;
+  private selectEl: HTMLSelectElement;
+  private roots: string[] = [];
+  private base = ''; // tree root (a root or root/tm)
+  private expanded = new Set<string>();
+  private cache = new Map<string, DirListing | Error>();
+  private active = '';
+
+  constructor(private onPick: (path: string) => void) {
+    this.root = document.getElementById('file-panel') as HTMLElement;
+    const head = document.createElement('div');
+    head.className = 'fp-head';
+    this.selectEl = document.createElement('select');
+    this.selectEl.title = 'start folder';
+    this.selectEl.addEventListener('change', () => void this.setBase(this.selectEl.value));
+    const mkBtn = (label: string, title: string, fn: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    head.append(
+      this.selectEl,
+      mkBtn('↑', 'up one level', () => {
+        const parent = this.base.replace(/\/[^/]*\/?$/, '') || '/';
+        if (parent !== this.base) void this.setBase(parent);
+      }),
+      mkBtn('⟳', 'reload folder', () => {
+        this.cache.clear();
+        this.render();
+      }),
+    );
+    this.treeEl = document.createElement('div');
+    this.treeEl.className = 'fp-tree';
+    this.root.append(head, this.treeEl);
+    void this.init();
+  }
+
+  private async init(): Promise<void> {
+    this.roots = await apiRoots().catch(() => [] as string[]);
+    if (this.roots.length === 0) {
+      this.treeEl.textContent = 'file API off — run via start.sh';
+      return;
+    }
+    // default to the repo root (roots[0]); last-used folder wins if still readable
+    const saved = localStorage.getItem(LS_KEY) ?? '';
+    const candidates = [saved, this.roots[0]].filter(Boolean);
+    let base = candidates[candidates.length - 1];
+    for (const c of candidates) {
+      try {
+        await listDir(c);
+        base = c;
+        break;
+      } catch {
+        /* try next */
+      }
+    }
+    await this.setBase(base);
+  }
+
+  private async setBase(dir: string): Promise<void> {
+    this.base = dir;
+    localStorage.setItem(LS_KEY, dir);
+    if (![...this.selectEl.options].some((o) => o.value === dir)) {
+      const o = document.createElement('option');
+      o.value = dir;
+      o.textContent = dir;
+      this.selectEl.append(o);
+    }
+    this.selectEl.value = dir;
+    this.expanded = new Set([dir]);
+    await this.ensure(dir);
+    this.render();
+  }
+
+  setActive(path: string): void {
+    this.active = path;
+    this.render();
+  }
+
+  private async ensure(dir: string): Promise<void> {
+    this.cache.set(dir, new Error('loading…'));
+    try {
+      this.cache.set(dir, await listDir(dir));
+    } catch (err) {
+      this.cache.set(dir, err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  private toggleDir(dir: string): void {
+    if (this.expanded.has(dir)) {
+      this.expanded.delete(dir);
+      this.render();
+      return;
+    }
+    this.expanded.add(dir);
+    if (!(this.cache.get(dir) instanceof Object && 'dirs' in (this.cache.get(dir) as DirListing))) {
+      void this.ensure(dir).then(() => this.render());
+    }
+    this.render();
+  }
+
+  private render(): void {
+    const frag = document.createDocumentFragment();
+    this.renderDir(frag, this.base, 0);
+    this.treeEl.replaceChildren(frag);
+  }
+
+  private renderDir(into: HTMLElement | DocumentFragment, dir: string, depth: number): void {
+    const listing = this.cache.get(dir);
+    if (listing instanceof Error) {
+      if (depth === 0) {
+        const e = document.createElement('div');
+        e.className = 'fp-err';
+        e.textContent = listing.message === 'loading…' ? '…' : listing.message.slice(0, 60);
+        into.append(e);
+      }
+      return;
+    }
+    if (!listing) return;
+    for (const d of listing.dirs) {
+      const full = `${listing.path}/${d}`;
+      const open = this.expanded.has(full);
+      const row = this.row('fp-row dir', depth, `${open ? '▾' : '▸'} ${d}`);
+      row.addEventListener('click', () => this.toggleDir(full));
+      into.append(row);
+      if (open) this.renderDir(into, full, depth + 1);
+    }
+    for (const f of listing.files) {
+      const full = `${listing.path}/${f.name}`;
+      const active = full === this.active;
+      const row = this.row(`fp-row file${active ? ' active' : ''}`, depth, f.name);
+      if (active) {
+        // ★ marks the file currently open in the editor
+        const star = document.createElement('span');
+        star.className = 'fp-star';
+        star.textContent = '★';
+        row.append(star);
+      }
+      row.title = full;
+      row.addEventListener('click', () => {
+        this.setActive(full);
+        this.onPick(full);
+      });
+      into.append(row);
+    }
+  }
+
+  private row(cls: string, depth: number, label: string): HTMLDivElement {
+    const row = document.createElement('div');
+    row.className = cls;
+    row.style.paddingLeft = `${6 + depth * 12}px`;
+    const lbl = document.createElement('span');
+    lbl.className = 'fp-label';
+    lbl.textContent = label;
+    row.append(lbl);
+    return row;
+  }
+}

@@ -4,6 +4,13 @@
 #
 #   ssh -L 5173:<node>:5173 <login>   # from your laptop, then open http://localhost:5173
 #
+# No SSH key? Run this from a terminal on the node (OOD shell / JupyterLab)
+# with the OOD path prefix, then open that same URL in the browser:
+#   INK_BASE=/node/$(hostname -f)/5173 bash scripts/run-ink.sh
+#   -> https://ood-bouchet.ycrc.yale.edu/node/<host>/5173/
+# (Jupyter server-proxy fallback: INK_BASE=<jupyter-prefix>/proxy/5173)
+# See docs/jupyter-proxy.md.
+#
 # For a session that outlives a devel shell, sbatch this:
 #   sbatch -p devel -c 1 --mem=2G --time=8:00:00 --wrap scripts/run-ink.sh
 set -euo pipefail
@@ -16,6 +23,13 @@ module load nodejs/22.23.4-GCCcore-13.3.0
 export INK_FILE_ROOTS="${INK_FILE_ROOTS:-/nfs/roberts/project/pi_das75/wh523:/nfs/roberts/scratch/pi_das75/wh523:/home/$(whoami)/repos}"
 
 [ -d node_modules ] || npm install --no-audit --no-fund
-[ -d dist ] || npm run build
+# The base path is baked into dist at build time — rebuild for proxy mode.
+if [ -n "${INK_BASE:-}" ] || [ ! -d dist ]; then npm run build; fi
 
-exec npx vite preview --host --port "${PORT:-5173}"
+echo "Ink serving on port ${PORT:-5173} (host: $(hostname -f))."
+if [ -n "${INK_BASE:-}" ]; then
+  echo "Jupyter proxy URL: <your-jupyter-host>${INK_BASE%/}/"
+fi
+# --bypass-lock: vite's per-project lock would block a second instance even
+# on another port; start.sh's pidfile is our own guard.
+exec npx vite preview --host --port "${PORT:-5173}" --bypass-lock

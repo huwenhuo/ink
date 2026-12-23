@@ -71,3 +71,256 @@ service (planned): `services/refs/`.
   labels from CSV/JSON (new module), and plain text editing (M3).
 - Next: user browser smoke test of M0/M1; then M2 resize handles +
   style panel.
+- Built M2 (same session): 8 bbox resize handles on the overlay, single +
+  multi-select resize (scale-about-opposite-anchor, shift = uniform),
+  resize math conjugated into parent space (`intoParentSpace`), editable
+  right-hand style panel (fill/stroke/width/dash/opacity/font family/size/
+  weight/italic/underline; inline styles beat ggplot classes; "auto"
+  clears back to document styling), Claude-Code-style bottom command bar
+  (zoom/fit/select/structure/open-by-path/save/help, `history` recall).
+  40/40 tests; tsc + build clean.
+- Built M3 text module: double-click any <text> to retype in place (HTML
+  textarea overlay matched to font/size×scale/anchor/fill; Enter commits,
+  Shift+Enter newline, Esc cancels; one undo entry per edit), "T" toolbar
+  mode to place new text (panel letters) with immediate edit, multi-line
+  commits become tspans sharing x with median-dy steps (1.2em fallback),
+  first-line tspan attributes preserved. Core untouched; module lives in
+  src/modules/text/. 48/48 tests (8 new for readText/writeText).
+- Storage-format design (dynamic content): one owner per artifact —
+  fig.svg (R-owned), fig.ink.json edit-recipe sidecar (M9, re-applies
+  edits after re-export), fig.md caption+citekeys (M7), library.bib (M6),
+  labels.csv (M8), fig.final.* generated. Written into design doc.
+- Access route (SSH key still unregistered): JupyterLab server-proxy.
+  py310 has jupyterlab 4.6.3 + jupyter-server-proxy 4.5.0. Added INK_BASE
+  subpath support (vite base + host-allowlist + base-aware /ink-api +
+  BASE_URL-relative fetches; run-ink.sh rebuilds for proxy mode).
+  Verified with simulated /note/proxy/5173/ prefix: prefixed index,
+  assets, and ink-api all serve; root api 404s as intended. Recipe in
+  docs/jupyter-proxy.md. User to try OOD Jupyter → terminal → run-ink.sh.
+- Session state: dev server c1102u09n01:5173 running; M2+M3 not yet
+  committed (no git repo yet — repo init pending user approval); browser
+  smoke test of M0–M3 still pending user.
+- Access solved (user side): OOD proxies node ports at /node/<host>/<port>/;
+  user reached Ink that way and loaded SVGs. Added start.sh (background
+  server + pidfile + URL print + status/stop; INK_BASE auto from hostname),
+  --bypass-lock in run-ink.sh (vite 8 per-project lock), and a real
+  FileBrowser panel replacing window.prompt (blocked in OOD iframes):
+  /ink-api/roots + /ink-api/ls endpoints (dirs + .svg files, 403 outside
+  roots). User workflow established: figures under repo (tm/), user asks
+  Claude to edit SVGs, Ink live-reloads.
+- Built shape tools + path node editor (user priority over M4/M5):
+  ShapesModule (rect/ellipse/line, drag-to-draw, shift constraints,
+  click = default size, one undo entry); pathdata.ts (parse/normalize
+  absolute/serialize, S/T reflection, handle enumeration — 13 unit tests,
+  61/61 total); NodeModule (N key/button on selected <path>: anchor squares
+  + control circles with guide lines in overlay, drag rewrites `d` live,
+  snapshot per drag, sanctioned geometry exception). Toolbar: ▭ ◯ ╱ N.
+- Text-editor focus bug fixed (browser click-default stole focus → editor
+  closed instantly; now focus via rAF + 250 ms blur guard + preventDefault
+  on place-click). User confirmed typing works.
+- Drop-in font pipeline: public/fonts/ scanned by /ink-api (fonts.css
+  @font-face + fonts JSON; family/weight/style from filename), injected by
+  main.ts, merged into EditPanel dropdown. Installed Yale2024 OTFs
+  (user's OneDrive zip; usage agreement: Yale projects only) + Vera demo.
+  YAML note: exported SVGs need path-converted text for viewers lacking
+  the font (M5 checklist).
+- start.sh takes multiple SVG files → prints one ?open=<path> URL per file
+  (App reads ?open= on boot); separate browser tabs = independent editor
+  instances of the same server (caveat: two tabs on the same file will
+  clobber each other on save; undo is per-tab).
+- Select-below cycling: click now records the full hit stack under the
+  cursor (document.elementsFromPoint filtered through the same
+  graphics/g walk as resolveTarget, ancestors of hits dropped); Tab /
+  Shift+Tab walks it with wraparound, status bar shows
+  "N objects stacked here". Alt+click=parent unchanged. 61/61 tests,
+  tsc clean.
+- Investigated path-text in user's R figures: cause is ggsave→PDF→Inkscape
+  import (PDF embeds glyph outlines; text becomes curves). Fix if ever
+  wanted: ggsave(..., device = svglite::svglite) with Yale2024 OTFs in
+  ~/.local/share/fonts (verified systemfonts resolves them under R/4.4.2
+  module; svglite 2.x auto-embeds via fontconfig, no fonts= arg). User
+  decided path-text is fine — no changes made to tumorModel.
+- Node-editor usability: double-click a <path> now enters node editing
+  directly (text dbl-click still wins for <text>); status messages point
+  at the real cause when a group/non-path is selected. User's "dots at
+  bottom-left when pressing N" = they had a white panel-background rect
+  selected (clicking plot empties selects it) — nodes were its corners.
+  Round-tripped all 153 fixture paths through parse/serialize: no drift.
+- Node editor v2 (user: "path node not editable as expected"): fixture
+  forensics showed PDF-import shattered each spider trajectory into 5-8
+  two-point segments, all 144 paths ungrouped siblings; user's "squares
+  at bottom-left" = nodes of an axis-label glyph path (last selection).
+  Now: dbl-click a stroke-only path chains same-stroke+dash segments with
+  touching endpoints (svg-root-space 0.5-unit keys, BFS, caps 200 segs /
+  3000 handles) into one curve — shared joints drag together; N works on
+  groups/multi-selections too. Build stamp (vite define __BUILD__) in tab
+  title to catch stale browser cache. 61/61 tests, tsc clean.
+- Hit tolerance (core/edit/hitTol.ts): clicks/double-clicks within 6 px of
+  a stroke-only path select it instead of the filled background the browser
+  reports (1-px plot lines were unclickable; explains user's persistent
+  "wrong object" symptoms). bbox-reject then anchor-polyline distance;
+  >2000-path docs skipped. Nearest pick also leads the Tab hit-stack.
+  4 isStrokeOnly unit tests (65/65). start.sh appends &v=<epoch> cache-
+  buster to printed URLs; server restarted (pid 1204149).
+- Text recovery (user: "are you able to convert the text path to text that
+  i can type" + "use the yale font first"): new module
+  modules/textrecover/ — toolbar A⇝ button OCRs every text-shaped filled
+  path (bbox h 3-30, >=16 flattened pts) by bitmap IoU on a 20x20 nonzero-
+  winding raster and replaces it with <g transform=orig><text
+  font-family=Yale2024>…</text></g> in one undoable snapshot transaction.
+  glyphMatch.ts is pure (no DOM): contoursFromPath (reuses core pathdata),
+  groupGlyphs, glyphBitmap, matchGlyph; TextRecoverModule loads reference
+  fonts at runtime via opentype.js (6 files in public/fonts).
+- Two real bugs found by fixture forensics: (1) pathdata.toAbsolute applied
+  the command-start offset to EVERY implicit repeat tuple of relative
+  commands — PDF glyph paths are long relative c-chains, so everything
+  after the first curve landed wrong; now each tuple offsets from the live
+  current point (M/L/H/V/C/S/Q/T/A all fixed, S/T repeats also reflect off
+  the just-emitted curve). 5 new hand-computed regression tests. Round-trip
+  tests had passed because the bug was self-consistent. (2) x-gap contour
+  grouping merged kerned digits (gap ~0.1 u vs tolerance ~1.1 u); replaced
+  with bbox-containment (holes) + x-overlap>50% (stacked strokes) — the
+  algorithm the Python probe proved on this fixture.
+- Font archaeology: the fixture's "1" (big flag, no foot) matched nothing
+  until the original PDFs (tumorModel il4_yummer_nov19/output) revealed
+  /BaseFont Helvetica — R pdf() writes base-14 names, Inkscape substitutes
+  URW Nimbus Sans. Bundled NimbusSans-Regular/Bold.otf (Artifex base35,
+  Apache/APAFML) as recognition candidates; output stays Yale2024. e2e test
+  test/textrecover.test.ts now reads the fixture's ticks 10/15/20/25 and
+  titles ("αIL4 (n=4)"-class strings) from tm/002_spider.svg.
+  82/82 tests, tsc clean, dist rebuilt; server (pid 1204149) serves it.
+
+# 2026-12-23 — doc mode: Word-without-Word (D1–D4)
+
+Plan `~/.claude-ycrc/plans/wondrous-hatching-pie.md`; decisions in memory
+ink-doc-format-decisions. Markdown in tm/doc, pandoc→typst→PDF as the REAL
+preview (page counts must be true), figures by relative path, Nature preset.
+
+- D1 doc shell: DocModule (src/modules/doc/) — split textarea + PDF iframe,
+  debounced 500 ms compile of the *buffer* (unsaved edits preview), Ctrl+S
+  save-back, FileWatcher reload with dirty guard, status `name · N/M pages`.
+  App routes .md in openText; .doc-mode CSS hides SVG chrome.
+- Server (plugins/ink-compile.ts): pandoc --citeproc + lua filter + CSL →
+  typst (prelude templates/styles/nature.typ) → pdf → pymupdf page count.
+  Temp .md/.typ live next to the real doc so ../figure/ resolves; typst
+  --root must cover it. Env overrides INK_PANDOC/INK_TYPST/INK_PY.
+- D2 figures: templates/ink-figures.lua turns {placement=left|right} into
+  #grid((w,1fr), figure, [paras]) — typst has NO side floats (verified
+  0.15.1), the grid is Word-"Square" wrap. ¶ button scaffolds tm/doc/<n>.md.
+  Font alias: filename "Yale2024" vs OTF-internal "Yale 2024" — fonts.css
+  now emits both families (FAMILY_ALIASES in ink-files.ts); recovered text
+  and nature.typ use the internal name so embedded SVGs render in the PDF.
+- D3 citations: parseBib.ts (pure; braces/@string/#-concat/@-in-value),
+  CitePanel (fuzzy filter, click inserts [@key] at caret), unknown-key lint
+  in status bar. tm/refs/library.bib seeded with 3 real refs via
+  scripts/import_doi.mjs (doi.org content negotiation; api.crossref.org
+  406s x-bibtex). DOCX export verified: numbered refs + bibliography.
+- D4 fit + bundle: ink-fit.ts knob loop (figure widths −5%→30 floor,
+  margins −0.25cm→1.25, font −0.5pt→9, then all-floors combo) with honest
+  "trim ~N words" advice when knobs can't reach target; frontmatter
+  margins:/font-size: become #set overrides after the prelude. Verified
+  3→2 pages via margins on a 43-paragraph doc. ink-bundle.ts stages
+  doc+figures+bib+csl+lua+style+Yale fonts + Makefile → tar.gz; standalone
+  `make pdf` rebuild proven in /tmp. CommandBar: export/fit/bundle/cite/
+  new doc verbs via docCommand.
+- Gotchas: pandoc 3.12 lua uses block.t=='Header' not 'Heading'; Figure
+  content[1] is Plain|Para; citeproc runs BEFORE lua filters (stop at
+  Div#refs); #grid args are code mode (no leading #); typst --root rejects
+  sources outside it (bundle .typ must live in doc/).
+- 100/100 tests (new: parseBib 11, fitknobs 7), tsc clean, dist rebuilt,
+  server restarted. Next: browser-test docs/manual-checklist.md items 1–9;
+  then M4 images, M5 export/publish, M6 refs service.
+
+## Addendum (same day): slides + pptx
+
+- templates/styles/slides.typ: 32x18 cm (16:9), 20 pt body, one slide per
+  level-1 heading (weak pagebreak in a heading show rule). Verified: 3-slide
+  PDF with superscript cites; refs flow onto the last slide.
+- to=pptx through the compile endpoint (pandoc native pptx writer): 4-slide
+  deck, SVG embedded natively (no rasterizer needed; PowerPoint 2016+).
+  Export PPTX button + `export pptx` command.
+- Latent bug found on the way: docx/pptx must NOT run ink-figures.lua —
+  its typst-only RawBlocks made the docx writer DROP placed figures
+  (report.docx had zero media). Office args now skip the filter; docx
+  embeds word/media/*.svg again. tm/doc/slides.md is the demo deck.
+
+# 2026-12-23 — M6-lite: reference manager + citation management
+
+Plan approved via plan mode (same file, rewritten). Decisions: manager is a
+mode inside Ink (not the separate services/refs deployable yet); one
+canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
+(server-side, browser can't CORS); cite mgmt = used-refs sidebar.
+
+- parseBib: entries now carry raw/start/end source spans; new pure
+  bibEdit.ts (serializeEntry/editEntry/removeEntry/appendEntry/uniqueKey)
+  rewrites ONLY the edited entry's span — comments/@string/siblings stay
+  byte-identical. Round-trip test edits every entry of the real library.bib
+  and reparses. 7 new tests (107 total).
+- RefsModule (src/modules/refs/): 📚 mode — table (year/author/title/tags,
+  search + tag chips), detail pane (14 known fields; other fields kept),
+  Apply/Copy [@key]/Delete/New/Create, Save via ink-api/file (.bib added
+  to write + ls allowlists), FileWatcher with dirty guard, FileBrowser
+  now accepts .bib.
+- plugins/ink-refs.ts: POST refs/doi (doi.org x-bibtex), GET refs/pubmed
+  (esearch+esummary; parseEsummary pure + fixture-tested). Routes MUST sit
+  before the isAllowed path gate — they have no path param (first attempt
+  403'd behind it).
+- DocModule: Refs sidebar — used keys in order of appearance, click jumps
+  (setSelectionRange+focus), unknown red, "not cited" inserts at caret.
+- Commands: refs, import doi <doi>.
+- Verified by curl: doi import returns Chen_2013 record; pubmed "IL-4
+  tumor mouse" 20 hits; .bib write 200. Browser items 11-13 in
+  docs/manual-checklist.md pending user test.
+
+## Addendum (same day): file explorer panel
+
+- src/ui/FilePanel.ts: persistent left aside (#file-panel, 📁 button or \
+  key toggles .files-off). Root picker (apiRoots), defaults to <root>/tm,
+  falls back to root; last folder in localStorage. Lazy dir tree over
+  ink-api/ls (dirs all, files only .svg/.md/.bib), click opens (bib →
+  refs manager), active file highlighted, ↑ parent + ⟳ refresh.
+- Stays visible in doc/refs modes (tree-panel hides, file-panel stays).
+
+## Addendum (same day): mode-aware toolbar
+
+- Toolbar is now data-driven: every control in index.html carries
+  data-modes="…" (svg / doc / refs / empty); App.computeMode()
+  (refs > doc > svg-open > empty) + applyMode() hide the rest via
+  .hidden. Called from boot, both onActiveChanged callbacks, and
+  openText. SVG-only tools (T ▭ ◯ ╱ N A⇝, zoom group, Open SVG, Save
+  in svg) show only while editing an SVG; Open path…/📁/¶/📚 show
+  everywhere. btn-open-local stays feature-gated.
+- Replaced the button-hiding selectors in the .doc-mode/.refs-mode CSS
+  blocks (they now only hide #stage/#tree-panel/#edit-panel).
+- Gate: tsc clean, 107/107 tests, build ok; server restarted, 19
+  data-modes attrs in served HTML.
+
+## Addendum (same day): start screen + file-panel star
+
+- Empty state is now a start card (index.html #empty-hint): four cards —
+  Edit a figure (→ Open SVG picker), Write a document (docs.newDoc),
+  Make slides (docs.newDoc('slides') — new slides template in
+  DocModule.newDocNamed kind param), Reference library (toggleRefs).
+  App.applyMode also shows/hides the card with mode === 'empty'.
+  Drop already routed .md via openText.
+- File panel marks the open file with a gold ★ (fp-star) at the row's
+  right edge; rows are flex (.fp-label ellipsis).
+- Fixed test/textrecover.test.ts fixture path → tm/figure/002_spider.svg
+  (fixture had moved). Added [hidden]{display:none!important} guard.
+- Gate: tsc clean, 107/107, build ok.
+
+## Addendum (same day): clean start state
+
+- Toolbar hidden entirely in empty mode (applyMode) — the start card is
+  the whole UI until something opens; \ still toggles the file panel,
+  ` still the command bar.
+- FilePanel default dir = repo root (roots[0]) instead of <root>/tm;
+  LS key bumped to .v2 so the new default takes effect.
+
+## Addendum (same day): cache bust + fresh port
+
+- OOD proxy had hoarded the old /5173/ HTML (incognito too). Moved the
+  app to PORT=5174 (clean root URL, new cache key). ink-files preview
+  hook now serves dist/index.html itself for <base>/ and <base>index.html
+  with Cache-Control: no-store, must-revalidate (vite's no-cache was
+  ignored upstream).

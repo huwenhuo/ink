@@ -1,0 +1,49 @@
+# Doc-mode manual checklist (D1–D4)
+
+Server: `./start.sh` on the node, then open the printed OOD URL.
+Everything below runs in the browser; compile happens server-side.
+
+1. **Open a doc** — Open path… → `…/repos/ink/tm/doc/report.md` (or URL
+   `?open=`). Expect: split view, PDF preview on the right within ~2 s,
+   status bar `report.md · 1 / 3 pages`.
+2. **Type** — add a word in the textarea. Status shows `· unsaved`; ~0.5 s
+   after you stop, the PDF refreshes. Ctrl+S saves to disk (status
+   `Saved → …`); editing the file in a shell reloads it (watcher).
+3. **New doc** — ¶ button → name → creates `tm/doc/<name>.md` from the
+   Nature template and opens it.
+4. **Figure wrap** — the `![…](../figure/002_spider.svg){width=42%
+   placement=left}` line renders figure-left / text-right; drop
+   `placement=left` → full-width figure.
+5. **Cite** — Cite button → search `Pardoll` or `2013` → click → inserts
+   `[@Pardoll_2012]` at the caret; preview shows superscript numbers and a
+   numbered References list. Type `[@nosuchkey]` → status bar warns
+   `⚠ not in library: nosuchkey`.
+6. **Export** — Export PDF → `tm/doc/pdf_files/report.pdf`;
+   Export DOCX → `pdf_files/report.docx` (open in Word/LibreOffice:
+   citations resolved, bibliography present, SVG embedded).
+7. **Fit** — paste ~40 filler paragraphs into report.md, set
+   `pages-max: 1`, click Fit → 1 → after ~10–30 s a proposal panel shows
+   knob changes (figures/margins/font) with Apply/Dismiss. Apply edits the
+   source (unsaved — review, Ctrl+S). If knobs can't reach the target it
+   says how many words to trim instead of lying.
+8. **Bundle** — Bundle button → `tm/doc/report-bundle.tar.gz`;
+   `tar -tzf` shows doc/, figure/, refs/, ink/ (csl+lua+style+fonts),
+   Makefile. On any box with pandoc+typst:
+   `make pdf PANDOC=… TYPST=…` rebuilds the PDF.
+9. **Slides** — open `tm/doc/slides.md` (`style: slides`): preview is a
+   16:9 deck, one slide per `#` heading. `Export PPTX` →
+   `pdf_files/slides.pptx` (opens in PowerPoint 2016+; SVG figure embeds
+   natively).
+10. **Commands** (bottom bar): `export pdf` · `export docx` ·
+    `export pptx` · `fit 2` · `bundle` · `cite pardoll` ·
+    `new doc mynote` · `refs` · `import doi <doi>` · `help`.
+11. **Reference manager** — 📚 button: loads `tm/refs/library.bib`.
+    Search `Pardoll`; click an entry → edit a field → Apply → Save →
+    check the file in a shell (only that entry changed). Click a tag chip
+    to filter; add tags via the `keywords` field.
+12. **Import** — Import DOI → `10.1016/j.cell.2011.12.015` → entry
+    appears (or "already in the library"). PubMed → `IL-4 tumor mouse` →
+    click rows to import (uses DOI record when available).
+13. **Used-refs sidebar** — open report.md → Refs button: lists the 3
+    used keys (click jumps to the citation); `[@nope]` shows red;
+    "not cited" list inserts at caret on click.
