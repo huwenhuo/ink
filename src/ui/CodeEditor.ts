@@ -9,8 +9,23 @@
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags as t } from '@lezer/highlight';
 import { getCM, vim } from '@replit/codemirror-vim';
 import { basicSetup } from 'codemirror';
+
+const mdHighlight = HighlightStyle.define([
+  { tag: t.heading1, fontSize: '1.45em', fontWeight: '700', color: '#ffffff' },
+  { tag: t.heading2, fontSize: '1.22em', fontWeight: '700', color: '#eef1f6' },
+  { tag: t.heading3, fontSize: '1.08em', fontWeight: '600', color: '#e3e8f0' },
+  { tag: [t.heading4, t.heading5, t.heading6], fontWeight: '600', color: '#d8dde6' },
+  { tag: t.strong, fontWeight: '700', color: '#f0f2f6' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: [t.link, t.url], color: '#7aa2ff' },
+  { tag: t.monospace, color: '#9ece8f' },
+  { tag: t.quote, color: '#9aa1ab', fontStyle: 'italic' },
+  { tag: t.strikethrough, textDecoration: 'line-through', color: '#8a919b' },
+]);
 
 const darkTheme = EditorView.theme({
   '&': { color: '#d7dae0', backgroundColor: 'transparent', height: '100%' },
@@ -46,6 +61,7 @@ export class CodeEditor {
         extensions: [
           basicSetup,
           darkTheme,
+          syntaxHighlighting(mdHighlight),
           markdown(),
           vim(),
           keymap.of([
