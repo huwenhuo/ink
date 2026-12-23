@@ -400,3 +400,23 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
 - DocModule: updateRefOptions() rescans labels on every edit;
   updateIncludeOptions() ls's the doc dir on open. CommandBar help line.
 - 5 new completion tests (131 total). Gate: tsc, build; deployed :5174.
+
+## Addendum (same day): Space key fix + real figure text wrapping
+
+- Bug: Space untypeable in the doc editor (paste worked, letters worked).
+  Culprit was NOT CodeMirror — SelectTool's space-to-pan window keydown
+  preventDefaults Space unless target is input/textarea; CodeMirror is a
+  contenteditable div, so every Space was eaten. Guard now skips
+  .cm-editor targets (same as App's isInField). Also: # ref popup no
+  longer fires inside {…} (label definition, not a reference).
+- Figure wrap: user rejected the two-column grid ("text longer than the
+  figure should wrap below it"). typst 0.15.1 has no floats (verified:
+  inline image puts text below, not beside). Vendored wrap-it 0.1.1
+  (Unlicense, public domain) as templates/ink-wrap.typ + #ink-wrap
+  wrapper (side/width knobs): it measures the grid per word and splits
+  the paragraph at the exact word where height exceeds the figure —
+  text beside figure, full width below. Verified left+right E2E
+  (tm/doc/wraptest.md → PNG). ink-figures.lua emits #ink-wrap instead
+  of #grid (standalone figure when nothing follows); compile head and
+  bundle Makefile prepend ink-wrap.typ when used. DOCX/PPTX unaffected
+  (filter not used there). Gate: tsc, 132/132, build; deployed :5174.

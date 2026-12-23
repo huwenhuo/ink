@@ -1,11 +1,11 @@
 -- Ink figure placement: a figure written as
 --   ![caption](../figure/x.svg){width=42% placement=left}
--- becomes a typst two-column grid (figure cell + text cell), the layout
--- pattern that stands in for text wrap (typst has no side floats). The text
--- cell absorbs the blocks that follow the figure until the next Heading or
--- Figure, so prose sits beside the image and resumes full width below.
--- Figures without a placement attribute pass through to pandoc's typst
--- writer untouched (native full-width #figure).
+-- becomes #ink-wrap(figure, prose) — real text wrap (vendored wrap-it):
+-- prose flows beside the figure for its height, then resumes full width
+-- below. The text absorbs the blocks that follow the figure until the next
+-- Heading or Figure. placement=right mirrors it. Figures without a
+-- placement attribute pass through to pandoc's typst writer untouched
+-- (native full-width #figure).
 
 local function placedImage(block)
   if block.t ~= 'Figure' then return nil end
@@ -27,11 +27,10 @@ end
 -- emitted INSIDE the #grid(...) call. A markup cell ([ ... ]) so the label
 -- can attach the usual way: #figure(...) <fig:x> (code mode rejects a
 -- trailing <label> argument).
-local function figureCode(img, caption, id)
+local function figureCode(img, caption, width, id)
   local label = (id and id ~= '') and ('<' .. id .. '>') or ''
-  return string.format('[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]',
-    img.src, esc(caption), label)
-  -- outer grid column constrains the width; inner image fills the cell
+  return string.format('[\n#figure(image("%s", width: %s), caption: [%s]) %s\n]',
+    img.src, width, esc(caption), label)
 end
 
 -- inline cross-references: #fig:x / #sec:x / #tab:x / #eq:x -> typst @x
@@ -69,17 +68,16 @@ function Pandoc(doc)
       end
       local w = img.attributes['width'] or '42%'
       local cap = pandoc.utils.stringify(blocks[i].caption.long)
-      local cols = pl == 'left'
-        and string.format('(%s, 1fr)', w)
-        or string.format('(1fr, %s)', w)
-      local fig = figureCode(img, cap, blocks[i].attr and blocks[i].attr.identifier)
-      local text = #cell > 0
-        and pandoc.write(pandoc.Pandoc(cell), 'typst')
-        or ''
-      local grid = pl == 'left'
-        and string.format('#grid(columns: %s, gutter: 0.6em, align: horizon,\n%s,\n[\n%s\n])', cols, fig, text)
-        or string.format('#grid(columns: %s, gutter: 0.6em, align: horizon,\n[\n%s\n],\n%s)', cols, text, fig)
-      out[#out + 1] = pandoc.RawBlock('typst', grid)
+      local id = blocks[i].attr and blocks[i].attr.identifier
+      if #cell == 0 then
+        -- placement but nothing follows to wrap: standalone at its width
+        out[#out + 1] = pandoc.RawBlock('typst', figureCode(img, cap, w, id))
+      else
+        local text = pandoc.write(pandoc.Pandoc(cell), 'typst')
+        out[#out + 1] = pandoc.RawBlock('typst',
+          string.format('#ink-wrap(side: "%s", width: %s,\n%s,\n[\n%s\n])',
+            pl, w, figureCode(img, cap, '100%', id), text))
+      end
       i = j
     end
   end

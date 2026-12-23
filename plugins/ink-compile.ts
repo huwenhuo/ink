@@ -163,6 +163,12 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     //    to everything after them; the prelude's #show rules still win)
     let typ = await readFile(tmpTyp, 'utf8');
     let head = '';
+    // placement=left/right figures call #ink-wrap (vendored wrap-it) —
+    // inline its definitions ahead of the body (same pattern as the prelude)
+    if (/#ink-wrap\(/.test(typ)) {
+      const wrapDefs = join(tdir, 'ink-wrap.typ');
+      if (existsSync(wrapDefs)) head += (await readFile(wrapDefs, 'utf8')) + '\n';
+    }
     const style = frontmatterStyle(mdText);
     if (style) {
       const prelude = join(tdir, 'styles', `${style}.typ`);

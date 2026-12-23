@@ -32,7 +32,7 @@ STYLE  := $(shell sed -n 's/^style:[[:space:]]*//p' $(MD) | head -1)
 pdf:
 \tmkdir -p pdf_files
 \t$(PANDOC) --citeproc --lua-filter=ink/ink-figures.lua --data-dir=ink --resource-path=doc $(MD) -t typst -o doc/.tmp.typ
-\tif [ -f ink/styles/$(STYLE).typ ]; then cat ink/styles/$(STYLE).typ doc/.tmp.typ; else cat doc/.tmp.typ; fi > doc/.doc.typ
+\t{ if [ -f ink/ink-wrap.typ ]; then cat ink/ink-wrap.typ; fi; if [ -f ink/styles/$(STYLE).typ ]; then cat ink/styles/$(STYLE).typ; fi; cat doc/.tmp.typ; } > doc/.doc.typ
 \t$(TYPST) compile doc/.doc.typ pdf_files/$(STEM).pdf --root . --font-path ink/fonts
 
 clean:
@@ -87,6 +87,11 @@ export async function bundleDoc(path: string): Promise<BundleResult> {
     if (existsSync(lua)) {
       await copyFile(lua, join(stage, 'ink', 'ink-figures.lua'));
       files.push('ink/ink-figures.lua');
+    }
+    const wrap = join(process.cwd(), 'templates', 'ink-wrap.typ');
+    if (existsSync(wrap)) {
+      await copyFile(wrap, join(stage, 'ink', 'ink-wrap.typ'));
+      files.push('ink/ink-wrap.typ');
     }
     const style = frontmatterStyle(md);
     const prelude = join(process.cwd(), 'templates', 'styles', `${style}.typ`);

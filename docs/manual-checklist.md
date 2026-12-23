@@ -12,8 +12,11 @@ Everything below runs in the browser; compile happens server-side.
 3. **New doc** — ¶ button → name → creates `tm/doc/<name>.md` from the
    Nature template and opens it.
 4. **Figure wrap** — the `![…](../figure/002_spider.svg){width=42%
-   placement=left}` line renders figure-left / text-right; drop
-   `placement=left` → full-width figure.
+   placement=left}` line puts the figure left with prose flowing beside
+   it; when the text gets longer than the figure it resumes full width
+   below (real wrap, vendored wrap-it). `placement=right` mirrors it.
+   Drop `placement` → full-width figure. Needs a paragraph after the
+   figure to wrap.
 5. **Cite** — Cite button → search `Pardoll` or `2013` → click → inserts
    `[@Pardoll_2012]` at the caret; preview shows superscript numbers and a
    numbered References list. Type `[@nosuchkey]` → status bar warns
