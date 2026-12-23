@@ -314,20 +314,51 @@ export function inkFiles(): Plugin {
         console.log(`[ink] ${new Date().toISOString().slice(11, 19)} ${req.method} ${req.url} ua="${(req.headers['user-agent'] ?? '').slice(0, 60)}"`);
         next();
       });
-      // OOD's proxy has been observed serving stale HTML; forbid caching at
-      // every layer (assets are small and content-hashed anyway).
+      // HTML + assets are served by us, NOT vite, and are mount-agnostic:
+      // dist may have been built with any base (a plain `npm run build`
+      // bakes "/"), but the OOD proxy mounts us under /node/<host>/<port>/.
+      // So we rewrite the HTML's asset refs to the prefix THIS request came
+      // in on, and answer /assets/* ourselves regardless of vite's base.
+      const distDir = join(server.config.root, server.config.build.outDir);
+      const MIME: Record<string, string> = {
+        '.js': 'text/javascript',
+        '.css': 'text/css',
+        '.map': 'application/json',
+        '.svg': 'image/svg+xml',
+        '.woff2': 'font/woff2',
+        '.woff': 'font/woff',
+        '.ttf': 'font/ttf',
+        '.otf': 'font/otf',
+      };
       server.middlewares.use((req, res, next) => {
         const url = (req.url ?? '').split('?')[0];
         const base = server.config.base;
-        if (url === base || url === `${base}index.html`) {
+        const prefix = base === '/' ? '' : base.replace(/\/+$/, '');
+        if (url === prefix || url === `${prefix}/` || url === `${prefix}/index.html`) {
           try {
-            const html = readFileSync(join(server.config.root, server.config.build.outDir, 'index.html'), 'utf8');
+            let html = readFileSync(join(distDir, 'index.html'), 'utf8');
+            // any baked-in prefix ("/assets", "/node/other/5173/assets") -> ours
+            html = html.replace(/(src|href)="[^"]*?assets\/([^"]+)"/g, `$1="${prefix}/assets/$2"`);
             res.setHeader('Cache-Control', 'no-store, must-revalidate');
             res.setHeader('Content-Type', 'text/html');
             res.end(html);
             return;
           } catch {
             /* dist missing — let vite answer */
+          }
+        }
+        if (url.startsWith(`${prefix}/assets/`)) {
+          const name = url.slice(prefix.length + '/assets/'.length);
+          if (/^[\w.-]+$/.test(name)) {
+            try {
+              const data = readFileSync(join(distDir, 'assets', name));
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+              res.setHeader('Content-Type', MIME[extname(name)] ?? 'application/octet-stream');
+              res.end(data);
+              return;
+            } catch {
+              /* fall through to 404 */
+            }
           }
         }
         next();
