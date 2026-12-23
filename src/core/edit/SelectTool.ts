@@ -234,8 +234,12 @@ export class SelectTool extends Emitter {
   }
 
   private wire(): void {
+    // CodeMirror's editable is a contenteditable div, not a textarea — without
+    // the .cm-editor check this handler ate every Space typed in the doc editor.
     const inField = (e: KeyboardEvent) =>
-      e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.closest('.cm-editor') !== null);
     window.addEventListener('keydown', (e) => {
       if (e.key === ' ' && !inField(e) && !this.spaceDown) {
         this.spaceDown = true;

@@ -156,6 +156,10 @@ export class CodeEditor {
     if (!hit) return null;
     const line = this.view.state.doc.lineAt(hit.from);
     if (/^\s*#/.test(line.text.slice(0, hit.from - line.from + 1))) return null;
+    // inside {…} braces the # defines a label ({#fig:x}), it doesn't
+    // reference one — no popup while the user is naming the id
+    if (/\{[^}]*$/.test(this.view.state.sliceDoc(Math.max(0, hit.from - 200), hit.from)))
+      return null;
     const partial = hit.text.slice(1).toLowerCase();
     const scored = this.refOptions
       .map((e) => ({ e, rank: e.key.toLowerCase().startsWith(partial) ? 0 : partial ? 1 : 0 }))

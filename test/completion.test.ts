@@ -78,6 +78,16 @@ describe('# ref completion', () => {
     await type(ed, '#');
     expect(completionStatus(ed.view.state)).not.toBe('active');
   });
+
+  it('does not fire inside {…} label definitions, and spaces land there', async () => {
+    const ed = editorWithBib();
+    ed.setRefOptions([{ key: 'fig:spider', detail: '', info: '' }]);
+    ed.value = '![cap](f.svg){#fig:spider';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, ' width');
+    expect(completionStatus(ed.view.state)).not.toBe('active');
+    expect(ed.value).toBe('![cap](f.svg){#fig:spider width');
+  });
 });
 
 describe('! include completion', () => {
