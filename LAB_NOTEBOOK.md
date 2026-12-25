@@ -571,3 +571,16 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   rewrites the md (native edit), saves, recompiles. E2E: fig:bl
   re-anchored to the last section moved page 2 -> 4, corner kept.
   LaTeX float semantics, no solver.
+  - Worked example on the real manuscript (il4.md, user-sanctioned):
+    "align fig:nsclc at the bottom with the ADAPT-IT paragraph" —
+    Place-panel equivalent applied by hand: strip `placement=right`
+    from the braces (mdAnchors.stripPlacement, 3 tests, 173 total; the
+    stale brace was silently vetoing the rule's `at:` — the Place panel
+    now strips on slot click) + `figure#fig:nsclc { at: bottom-right }`
+    in il4.style. First render sat centered, not flush: a figure block
+    is full-width (caption spans the column), so #place measured the
+    whole column — fixed in ink-figures.lua by shrink-wrapping
+    #box(width: W) around the figure. Verified in the PDF: image
+    x298-539 (right margin 538, gap -1pt), bottom band page 1, caption
+    under it, zero text overlap, ADAPT-IT paragraph same page; docx
+    anchor page-relative (6.49in from page top) + wrapSquare.
