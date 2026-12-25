@@ -120,7 +120,7 @@ describe('frontmatterField', () => {
 
 describe('the real lab library', () => {
   it('parses tm/refs/library.bib (crossref-generated single-line entries)', () => {
-    const entries = parseBib(readFileSync(new URL('../tm/refs/library.bib', import.meta.url), 'utf8'));
+    const entries = parseBib(readFileSync(new URL('../inkwell/refs/library.bib', import.meta.url), 'utf8'));
     expect(entries.length).toBeGreaterThanOrEqual(5);
     expect(entries.every((e) => e.key && e.fields.title)).toBe(true);
     const pardoll = entries.find((e) => e.key === 'Pardoll_2012');

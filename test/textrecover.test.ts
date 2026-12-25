@@ -41,7 +41,7 @@ function contoursFromCommands(cmds: any[]) {
   close(); return out;
 }
 
-const FIXTURE = new URL('../tm/figure/002_spider.svg', import.meta.url);
+const FIXTURE = new URL('../inkwell/figure/002_spider.svg', import.meta.url);
 
 describe.skipIf(!existsSync(FIXTURE))('fixture text recovery (TS pipeline)', () => {
   const xml = readFileSync(FIXTURE, 'utf8');

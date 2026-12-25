@@ -65,7 +65,7 @@ describe('appendEntry + uniqueKey', () => {
 
 describe('the real library round-trips', () => {
   it('edit + reparse of every entry keeps counts and other entries', () => {
-    const text = readFileSync(new URL('../tm/refs/library.bib', import.meta.url), 'utf8');
+    const text = readFileSync(new URL('../inkwell/refs/library.bib', import.meta.url), 'utf8');
     const entries = parseBib(text);
     let out = text;
     for (const e of entries) {

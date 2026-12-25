@@ -7,3 +7,6 @@ dist/
 
 # private demo project — never publish (manuscripts, library, figures)
 inkwell/
+
+# local Claude Code permissions (per-user, not project policy)
+.claude/settings.local.json
