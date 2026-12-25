@@ -3,7 +3,7 @@ import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
-import { anchorOf, listAnchors, reanchorFigure } from './mdAnchors';
+import { anchorOf, listAnchors, reanchorFigure, stripPlacement } from './mdAnchors';
 import { parseStyle, upsertRule } from '../../../plugins/ink-style';
 import {
   bibDisplayAuthor,
@@ -659,6 +659,14 @@ time (relative to this doc; never edited on disk).
   }
 
   private setFigureAt(label: string, at: string): void {
+    // braces outrank the sheet: drop a stale placement=/pos= that would
+    // silently veto the slot just picked
+    const md = stripPlacement(this.editor.value, label);
+    if (md != null) {
+      this.editor.value = md;
+      this.setDirty(true);
+      void this.save();
+    }
     const next = upsertRule(this.stylePane.current, `figure#${label}`, 'at', at);
     this.stylePane.setDraft(next);
     void this.stylePane.save();

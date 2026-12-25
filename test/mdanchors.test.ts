@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { anchorOf, findFigureLine, listAnchors, reanchorFigure } from '../src/modules/doc/mdAnchors';
+import { anchorOf, findFigureLine, listAnchors, reanchorFigure, stripPlacement } from '../src/modules/doc/mdAnchors';
 
 const MD = `---
 title: T
@@ -104,5 +104,27 @@ describe('reanchorFigure', () => {
     const target = anchors.find((a) => a.snippet.includes('survival curves'))!;
     const out = reanchorFigure(MD, 'fig:spider', target.end)!;
     expect(anchorOf(out, 'fig:spider', listAnchors(out))?.snippet).toContain('survival curves');
+  });
+});
+
+describe('stripPlacement', () => {
+  it('drops placement but keeps id and width', () => {
+    const out = stripPlacement(MD.replace('f.svg){#fig:spider width=42%}', 'f.svg){#fig:spider width=42% placement=right}')!, 'fig:spider');
+    expect(out).toContain('{#fig:spider width=42%}');
+    expect(out).not.toContain('placement');
+  });
+
+  it('drops pos too, returns null when nothing to strip', () => {
+    const withPos = MD.replace('k.svg){#fig:km}', 'k.svg){#fig:km pos=bottom-left}');
+    expect(stripPlacement(withPos, 'fig:km')).toContain('{#fig:km}');
+    expect(stripPlacement(MD, 'fig:km')).toBeNull();
+    expect(stripPlacement(MD, 'fig:nope')).toBeNull();
+  });
+
+  it('never touches the caption text', () => {
+    const tricky = MD.replace('![KM curve]', '![The placement=right of this caption]');
+    const out = stripPlacement(tricky.replace('{#fig:km}', '{#fig:km placement=left}'), 'fig:km')!;
+    expect(out).toContain('![The placement=right of this caption]');
+    expect(out).toContain('{#fig:km}');
   });
 });

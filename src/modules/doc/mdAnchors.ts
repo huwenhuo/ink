@@ -81,6 +81,26 @@ export function anchorOf(md: string, label: string, anchors: AnchorBlock[]): Anc
 }
 
 /**
+ * Remove `placement=…` / `pos=…` from the figure's braces (keeping `width`
+ * and the id). The Place panel calls this when a slot is clicked: inline
+ * braces outrank the stylesheet's `at:`, so leaving a stale `placement=right`
+ * would silently veto the corner the user just picked.
+ */
+export function stripPlacement(md: string, label: string): string | null {
+  const lines = md.split('\n');
+  const i = findFigureLine(lines, label);
+  if (i < 0) return null;
+  const braceStart = lines[i].lastIndexOf('{');
+  if (braceStart < 0) return null;
+  const head = lines[i].slice(0, braceStart);
+  const attrs = lines[i].slice(braceStart);
+  const cleaned = attrs.replace(/\s+(placement|position|pos)=[\w-]+/g, '');
+  if (cleaned === attrs) return null;
+  lines[i] = head + cleaned;
+  return lines.join('\n');
+}
+
+/**
  * Move the figure's line to sit (blank-line separated) after the block
  * ending at `afterEnd`. Returns the new markdown, or null when the label
  * has no figure line. Never touches the target paragraph's text.
