@@ -83,3 +83,32 @@ Everything below runs in the browser; compile happens server-side.
     ycrc-llm` (start.sh does it); status bar says `assistant off` if the
     module is missing. `$$` mid-math: keep typing, the popup dismisses
     itself.
+20. **Document stylesheet** — a doc with `stylesheet: x.style` in
+    frontmatter (see inkwell/il4/body/il4.style): edit x.style
+    (`caption { size: 7pt }`) → preview updates on next compile.
+    `figure { width: 40%; placement: left }` floats brace-less figures;
+    inline `{width=…}` braces still win; `placement: none` disables the
+    default. A typo'd selector (`figre { … }`) shows a red compile error
+    with the line number instead of compiling.
+21. **Style pane (reveal-in-stylesheet)** — open a doc with
+    `stylesheet:` frontmatter → **Style** button → the .style file opens
+    docked right. Move the source caret: prose → `text` rule glows, a
+    `##` line → `heading.level-2` (falls back to `heading`), a figure
+    line → its `figure#fig:x` rule AND the bare `figure` rule. Edit a
+    size in the pane → ● unsaved → Ctrl+S writes the file and the PDF
+    preview re-renders. Docs without a stylesheet: Style says so.
+22. **Corner placement (L2)** — in the .style (or via #23): a figure
+    rule `figure#fig:x { at: bottom-left; width: 40% }` → in the PDF
+    preview the figure sits at the page's bottom-left with text
+    stopping above it (never overlapping); if the band can't clear on
+    its anchor page it moves to the next page's corner. `at: top-right`
+    pins top-right, text flows below. Export DOCX → Word shows the same
+    corners with text wrapping (Word anchors). `at: left` still wraps
+    text beside the figure.
+23. **Place panel (L3)** — doc with `stylesheet:` + figures having
+    `{#fig:…}` ids → **Place** button → one row per figure, current
+    slot highlighted. Click ↘ → the stylesheet gains/updates
+    `figure#fig:x { at: bottom-right }`, the file saves, the preview
+    re-renders with the figure bottom-right. `auto` removes the rule.
+    Open the .style in a shell: only that one line changed. Figures
+    without ids: the panel says so.

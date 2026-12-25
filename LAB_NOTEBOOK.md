@@ -439,3 +439,109 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
 - E2E: curl shorten on a tumor-growth paragraph — good result, kept all
   numbers. 2 new completion tests (134 total). Gate: tsc, build;
   deployed :5174.
+
+# 2026-12-25 — DOCX figure wrap, close button, app icon, document stylesheets
+
+- il4.md fixes: `placenment` typo (lua filter silently ignores unknown
+  attrs — lesson: lint attribute names), restored the original Word
+  captions on all four figures (image2 = NSCLC Fig 1, not ADAPT-IT —
+  my earlier caption was wrong; verified against the PNG), repaired two
+  broken emphasis runs from the docx→md conversion.
+- DOCX figure wrapping (scripts/docx_wrap.py, post-processes pandoc's
+  docx): anchored `wp:anchor` textbox holding resized image + ImageCaption
+  paragraph, `wrapSquare bothSides`, aligned to the md `placement=` side;
+  "Figure N." prefixed to every caption (Word has no figure numbering).
+  Four iterations: caption-indent killed wrapping; legacy `w:framePr`
+  drags its whole zone to the next page; CT_Anchor child order matters
+  (wrap AFTER extent/effectExtent, before docPr — wrong order = Word
+  repair error; verified against a reference docx built with the `docx`
+  npm package). User confirmed in real Word: wrap + caption + numbers.
+- Close button (✕): clears doc + `ink.lastFile` so closed files stop
+  resurrecting next session; unsaved-changes confirm.
+- App icon: ink-drop-on-paper badge, red→navy→black gradient
+  (public/favicon.svg + typst-rendered PNGs; source curve in the drop
+  shape — check docs/icon.typ in if we ever re-render).
+- Document stylesheets (the md+CSS gap — user: "add a document specific
+  style file, and then typst will process it"):
+  - `plugins/ink-style.ts`: CSS-lite `selector { prop: value }` over a
+    fixed vocabulary (page/text/heading[.level-N]/caption/quote/strong/
+    em → typst `#set`/`#show`; figure width/placement → defaults).
+    Pure, 12 unit tests incl. line-numbered errors.
+  - Wiring: `stylesheet:` frontmatter in ink-compile; generated rules go
+    into the head AFTER the preset (doc style wins over preset, inline
+    `{width=…}` braces win over the file); figure defaults reach the lua
+    filter via per-invocation INK_FIG_WIDTH/INK_FIG_PLACEMENT env;
+    `placement=none` braces pin a figure full-width against a default.
+  - typst gotchas: two-value page margin must be the dict `(x:, y:)`
+    (a 2-array is a compile error); a stylesheet `heading` show rule
+    REPLACES the preset's heading closure (spacing lost) — documented in
+    the style file.
+  - E2E: il4.style mirrors the preset → il4 still 6 pages, byte-stable;
+    brace-less demo figure floats right at the file's 30% (PDF checked);
+    bad selector → red error with line number. 146 tests, tsc clean,
+    deployed :5174.
+- Next: stylesheet support in bundle + docx paths, `.style` syntax help
+  in the editor, unknown-figure-attribute lint, commit queue (close btn,
+  icon, docx_wrap, styles — code only, never inkwell/).
+- L1 layout mode (same day, the design note's first build):
+  `figure#label { at: top-right; width: 35% }` in the .style file —
+  per-object placement keyed by the figure's {#fig:x} identifier.
+  Precedence braces > label rule > figure defaults, both backends:
+  - parseStyle gains objectLayouts (labels case-sensitive, `at:`
+    grammar top|middle|bottom[-side]|side|center; 3 new tests, 149).
+  - PDF: INK_FIG_LAYOUT env (`label=at=width;…`) → ink-figures.lua;
+    corners degrade to their horizontal side (grid wrap) — vertical
+    anchoring is L2's threading solver, honest in the design note.
+  - DOCX: exact — docx_wrap.py reads the stylesheet via md frontmatter,
+    corners become page-relative Word anchors (positionV
+    relativeFrom="page", posOffset = 1in top / page−fig−1in bottom),
+    wrapSquare reserves space natively. Verified anchor XML for both
+    corners on a scratch doc.
+  - Bug found by the demo: two figures sharing one image path collided
+    in descr matching → search cursor now advances past each wrapped
+    figure (pre-existing bug, would have hit il4 someday).
+  - Next: L2 threading solver; commit queue growing (stylesheets + L1
+    + close btn + icon + docx_wrap).
+- L4 reveal-in-stylesheet (same day): Style button docks the doc's
+  .style in a CodeMirror pane; the rule governing the source caret's
+  line glows (figure line → figure#label + figure; ## → level-2 +
+  heading; quote; text). Pane Ctrl+S writes + recompiles preview.
+  - parseStyle now returns rule spans (StyleRule[]); pure
+    selectorsForLine/matchRules unit-tested (155 total).
+  - File-API write allowlist extended to .style (found by smoke test:
+    the pane's first save 400'd before this).
+  - CodeEditor gained an onCursor hook (selectionSet || docChanged).
+  - Unsaved style counts toward docs.unsaved → close/reload guards.
+  - Remaining to confirm in browser: checklist #21 (highlight UX).
+    L2 threading solver still the big one.
+- L2 + L3 (2026-12-25, same day): the two big milestones, and L2
+  turned out to need no solver at all.
+  - L2 corner placement in the PDF: the planned multi-pass threading
+    solver was preempted by a typst discovery — `#place(corner,
+    float: true)` RESERVES the figure's band in the flow. Prose stops
+    above a bottom figure (breaks cleanly at the band, continues next
+    page), flows below a top one, and the figure defers to the next
+    page when its band would collide — LaTeX float semantics, single
+    pass, deterministic. Ruled out along the way: `measure()` needs
+    context AND collapses %-width images at auto width (11.57pt vs
+    151.88pt); `#v(1fr)` greedily pushes the figure out; `float` is
+    the number type (no wrap-float element in typst); `#align(left)`
+    can't re-align a figure (show-rule can). ink-figures.lua:
+    cornerOf() parses top/bottom±side from braces pos= or rule at=
+    (braces still win); corners emit #place, sides keep ink-wrap.
+    Verified on a scratch doc (inkwell/scratch/l2test): fig bottom-
+    left p2 x=72 y≤707, fig top-right p3 x1≤540 y=72, zero overlap,
+    @fig refs resolve, Figure N numbering in anchor order. DOCX
+    unchanged (already exact via page anchors + wrapSquare). Bug fix:
+    `size: letter` → typst wants `us-letter` (legal/tabloid too).
+  - L3 Place panel: doc toolbar button; rows = labeled figures in the
+    source, 3×3 slot grid + auto; click → upsertRule() rewrites
+    `figure#label { at: … }` in the stylesheet text → save → recompile.
+    upsertRule is pure + 6 tests (create/update/add-prop/remove/
+    prefix-collision/round-trip; 161 total). E2E-simulated the click:
+    fig:tr top-right → top-left, geometry confirmed, other figure
+    unmoved. Drag-on-preview deferred (PDF iframe can't host overlays;
+    slot picker is the honest v1).
+  - Manual browser checks pending: #21 (style-pane glow), #22 (Place
+    panel). Commit queue now: stylesheets + L1 + L2 + L3 + L4 +
+    us-letter fix + close btn + icon + docx_wrap.

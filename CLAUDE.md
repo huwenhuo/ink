@@ -77,10 +77,19 @@ bundle, commands `export|fit <n>|bundle|cite|new doc`. Slides:
 figures). M6-lite refs manager (📚 button; `modules/refs/` +
 `plugins/ink-refs.ts`): library.bib with surgical span edits (cite/bibEdit),
 tags, DOI + PubMed import (routes sit BEFORE the isAllowed path gate),
-used-refs sidebar in doc mode, commands `refs` / `import doi <doi>`. Toolbar is mode-aware: controls declare `data-modes` (svg/doc/refs/empty), App.applyMode shows the matching set.
+used-refs sidebar in doc mode, commands `refs` / `import doi <doi>`. Document stylesheets: `stylesheet: x.style` frontmatter + CSS-lite file (`plugins/ink-style.ts` parseStyle → typst `#set`/`#show` appended after the preset; `figure` width/placement become INK_FIG_* env defaults for ink-figures.lua — inline braces win over the file; `placement: none` pins full-width). DOCX figure wrapping via scripts/docx_wrap.py (anchored textbox = image+caption, wrapSquare, "Figure N." caption prefix). Toolbar is mode-aware: controls declare `data-modes` (svg/doc/refs/empty), App.applyMode shows the matching set.
 Browser test script: `docs/manual-checklist.md`.
 Access: `./start.sh` on the node, then
 `https://ood-bouchet.ycrc.yale.edu/node/<host>/5173/` (docs/jupyter-proxy.md).
-Next: browser-test doc mode, then node-insert/delete + snapping, M4 images,
-M5 export + publish, M6 refs service.
+Architecture (2026-12-25, see `2026-12-25_layout-mode.md`): md + .style +
+.bib are the native formats; we own the IR + layout solver, typst is one
+backend, OOXML another. L1–L4 shipped: `figure#label { at: top-right;
+width: 35% }` in .style; PDF corners via `#place(corner, float: true)`
+(typst reserves the band — single pass, no solver; sides stay ink-wrap
+grid), docx page-relative Word anchors (exact, wrapSquare); L3 Place
+panel (3×3 slot grid → upsertRule rewrites the .style → save+recompile);
+L4 style pane with rule glow. Deferred: L2b true threading (text beside
+corner figures — band-grid split solver), drag-on-preview. Next:
+browser-test doc mode (checklist #21–23), node-insert/delete + snapping,
+M4 images, M5 export + publish, M6 refs service.
 See the milestone list in `2026-12-23_design.md`.
