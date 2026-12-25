@@ -1,0 +1,212 @@
+/**
+ * L4 reveal-in-stylesheet: a small CodeMirror pane docked over the source
+ * editor showing the doc's `stylesheet:` file. The rule that governs
+ * whatever the source caret is on lights up (figure#label rules win over
+ * the bare figure rule; headings match heading.level-N then heading;
+ * prose matches text). Editing here is plain CodeMirror (no vim);
+ * Ctrl+S writes the file and recompiles the preview.
+ *
+ * parseStyle lives in plugins/ (server code) but is pure — the client
+ * re-parses the sheet for spans/highlighting; the server remains the
+ * compiler of record.
+ */
+
+import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
+import { Decoration, EditorView, keymap } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { parseStyle, type StyleRule } from '../../../plugins/ink-style';
+
+const paneTheme = EditorView.theme({
+  '&': { color: '#d7dae0', backgroundColor: 'transparent', height: '100%', fontSize: '12px' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-content': { fontFamily: 'ui-monospace, monospace', caretColor: '#fff', padding: '4px 0' },
+  '.cm-gutters': { backgroundColor: 'transparent', color: '#5b626b', border: 'none' },
+  '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
+  '.ink-rule-on': { backgroundColor: 'rgba(217,124,52,0.20)', boxShadow: 'inset 2px 0 0 #d97c34' },
+});
+
+/** Which stylesheet rules govern the source line under the caret,
+ *  most specific first. */
+export function selectorsForLine(line: string): string[] {
+  const t = line.trim();
+  const img = /!\[[^\]]*\]\([^)]*\)(\s*\{[^}]*\})?/.exec(t);
+  if (img) {
+    const lab = /#((?:fig|tab):[\w.-]+)/.exec(img[1] ?? '');
+    return lab ? [`figure#${lab[1]}`, 'figure'] : ['figure'];
+  }
+  const head = /^(#{1,6})\s/.exec(t);
+  if (head) return [`heading.level-${head[1].length}`, 'heading'];
+  if (/^>\s/.test(t)) return ['quote'];
+  return ['text'];
+}
+
+/** Rules to highlight for a caret context: first rule per candidate
+ *  selector, label-specific before generic. */
+export function matchRules(rules: StyleRule[], selectors: string[]): StyleRule[] {
+  const out: StyleRule[] = [];
+  for (const sel of selectors) {
+    const hit = rules.find((r) => r.selector === sel);
+    if (hit) out.push(hit);
+  }
+  return out;
+}
+
+export interface StylePaneDeps {
+  onSave: (text: string) => Promise<void>;
+  onDirty: (dirty: boolean) => void;
+  status: (t: string) => void;
+}
+
+export class StylePane {
+  readonly element: HTMLDivElement;
+  private view: EditorView;
+  private head: HTMLDivElement;
+  private fileName: HTMLSpanElement;
+  private dirtyMark: HTMLSpanElement;
+  private dirty = false;
+  private savedText = '';
+  private rules: StyleRule[] = [];
+  private text = '';
+  private highlight: [number, number][] = [];
+  private hlComp = new Compartment();
+
+  constructor(private deps: StylePaneDeps) {
+    this.element = document.createElement('div');
+    this.element.className = 'doc-style';
+    this.element.hidden = true;
+
+    this.head = document.createElement('div');
+    this.head.className = 'doc-style-head';
+    this.fileName = document.createElement('span');
+    this.fileName.className = 'doc-style-name';
+    this.dirtyMark = document.createElement('span');
+    this.dirtyMark.className = 'doc-style-dirty';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.textContent = 'Save style';
+    saveBtn.title = 'write the stylesheet and re-render (Ctrl+S)';
+    saveBtn.addEventListener('click', () => void this.save());
+    this.head.append(this.fileName, this.dirtyMark, saveBtn);
+
+    this.view = new EditorView({
+      parent: this.element,
+      state: EditorState.create({
+        doc: '',
+        extensions: [
+          this.hlComp.of([]),
+          history(),
+          bracketMatching(),
+          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          EditorView.lineWrapping,
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          paneTheme,
+          keymap.of([
+            {
+              key: 'Mod-s',
+              preventDefault: true,
+              run: () => {
+                void this.save();
+                return true;
+              },
+            },
+          ]),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return;
+            this.text = u.state.doc.toString();
+            this.rules = parseStyle(this.text).rules;
+            this.highlight = []; // spans are stale after edits; re-reveal on caret move
+            this.setDirty(this.text !== this.savedText);
+          }),
+        ],
+      }),
+    });
+    this.element.append(this.head, this.view.dom);
+  }
+
+  get shown(): boolean {
+    return !this.element.hidden;
+  }
+
+  get unsaved(): boolean {
+    return this.dirty;
+  }
+
+  /** Current pane text (may differ from the file while unsaved). */
+  get current(): string {
+    return this.text;
+  }
+
+  /** Replace the whole text as an unsaved draft (L3 Place panel writes
+   *  rules here; the normal save path then persists them). */
+  setDraft(text: string): void {
+    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: text } });
+  }
+
+  /** Load sheet text (from disk); resets dirty + highlight. */
+  load(name: string, text: string): void {
+    this.text = text;
+    this.savedText = text;
+    this.fileName.textContent = name;
+    this.rules = parseStyle(text).rules;
+    this.highlight = [];
+    this.setDirty(false);
+    this.view.dispatch({ changes: { from: 0, to: this.view.state.doc.length, insert: text } });
+  }
+
+  clear(): void {
+    this.load('', '');
+  }
+
+  show(): void {
+    this.element.hidden = false;
+    this.view.focus();
+  }
+
+  hide(): void {
+    this.element.hidden = true;
+  }
+
+  toggle(): void {
+    if (this.element.hidden) this.show();
+    else this.hide();
+  }
+
+  async save(): Promise<void> {
+    try {
+      await this.deps.onSave(this.text);
+      this.savedText = this.text;
+      this.setDirty(false);
+    } catch (err) {
+      this.deps.status(`style save failed: ${String(err)}`);
+    }
+  }
+
+  /** Highlight the pane's rules that govern the source caret's line. */
+  reveal(selectors: string[]): void {
+    this.highlight = matchRules(this.rules, selectors).map((r) => [r.start, r.end]);
+    this.paintHighlight();
+  }
+
+  private setDirty(d: boolean): void {
+    this.dirty = d;
+    this.dirtyMark.textContent = d ? '● unsaved' : '';
+    this.deps.onDirty(d);
+  }
+
+  private paintHighlight(): void {
+    const len = this.view.state.doc.length;
+    const b = new RangeSetBuilder<Decoration>();
+    let last = 0;
+    for (const [a, z] of [...this.highlight].sort((x, y) => x[0] - y[0])) {
+      if (a >= last && z <= len && a < z) {
+        b.add(a, z, Decoration.mark({ class: 'ink-rule-on' }));
+        last = z;
+      }
+    }
+    const set = b.finish();
+    this.view.dispatch({
+      effects: this.hlComp.reconfigure(EditorView.decorations.of(set)),
+    });
+  }
+}

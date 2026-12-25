@@ -2,6 +2,8 @@ import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '..
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { makeSplitter } from '../../ui/splitter';
+import { StylePane, selectorsForLine } from './StylePane';
+import { parseStyle, upsertRule } from '../../../plugins/ink-style';
 import {
   bibDisplayAuthor,
   bibDisplayTitle,
@@ -80,6 +82,9 @@ export class DocModule {
   private citePanel: CitePanel;
   private refsBox: HTMLDivElement;
   private checkBox: HTMLDivElement;
+  private placeBox: HTMLDivElement;
+  private stylePane: StylePane;
+  private stylePath: string | null = null;
   private bibEntries: BibEntry[] = [];
   private bibKeys = new Set<string>();
   private bibLoaded = false;
@@ -120,6 +125,22 @@ export class DocModule {
       this.checkBox.hidden = !this.checkBox.hidden;
       if (!this.checkBox.hidden) void this.renderCheck();
     });
+    mk('Style', 'show/edit the stylesheet — the rule for the current line glows', () => {
+      if (!this.stylePath) {
+        this.deps.status('this doc has no `stylesheet:` in its frontmatter');
+        return;
+      }
+      this.stylePane.toggle();
+      if (this.stylePane.shown) this.revealStyleRule();
+    });
+    mk('Place', 'pin figures to page corners — writes figure#label { at: … } into the stylesheet', () => {
+      if (!this.stylePath) {
+        this.deps.status('this doc has no `stylesheet:` in its frontmatter');
+        return;
+      }
+      this.placeBox.hidden = !this.placeBox.hidden;
+      if (!this.placeBox.hidden) this.renderPlace();
+    });
     mk('Preview', 'show/hide the PDF pane (remembered)', () => {
       this.setPrev(this.prevEl.hidden);
       if (!this.prevEl.hidden) void this.compile('pdf');
@@ -151,7 +172,18 @@ export class DocModule {
     this.checkBox = document.createElement('div');
     this.checkBox.className = 'doc-check';
     this.checkBox.hidden = true;
-    src.append(bar, this.editor.element, this.refsBox, this.checkBox);
+    this.placeBox = document.createElement('div');
+    this.placeBox.className = 'doc-place';
+    this.placeBox.hidden = true;
+    this.stylePane = new StylePane({
+      onSave: (text) => this.saveStyle(text),
+      onDirty: () => this.updateTitle(),
+      status: (t) => this.deps.status(t),
+    });
+    this.editor.onCursor = () => {
+      if (this.stylePane.shown) this.revealStyleRule();
+    };
+    src.append(bar, this.editor.element, this.refsBox, this.checkBox, this.placeBox, this.stylePane.element);
     this.citePanel = new CitePanel(src, (key) => this.insertAtCursor(`[@${key}]`));
 
     const prev = document.createElement('div');
@@ -181,7 +213,7 @@ export class DocModule {
 
   /** Unsaved edits exist (drives the beforeunload guard). */
   get unsaved(): boolean {
-    return this.dirty;
+    return this.dirty || this.stylePane.unsaved;
   }
 
   private setPrev(show: boolean): void {
@@ -208,10 +240,15 @@ export class DocModule {
     } else {
       this.deps.status(`${name} changed on disk, but you have unsaved edits — Ctrl+S to overwrite, or reload to discard`);
     }
+    // the sheet may reference a different file now (frontmatter edited)
+    const sheetRef = frontmatterField(this.editor.value, 'stylesheet');
+    const curName = this.stylePath ? this.stylePath.replace(/^.*\//, '') : '';
+    if (sheetRef !== curName) void this.loadStyle(this.editor.value);
     this.updateTitle();
     this.updateRefOptions();
     void this.updateIncludeOptions();
     void this.loadBib(text);
+    void this.loadStyle(text);
     void this.compile('pdf');
     this.editor.focus();
   }
@@ -294,6 +331,8 @@ time (relative to this doc; never edited on disk).
     this.citePanel.hide();
     this.refsBox.hidden = true;
     this.checkBox.hidden = true;
+    this.stylePane.hide();
+    this.placeBox.hidden = true;
     this.watcher?.stop();
     this.watcher = null;
     this.link = null;
@@ -468,6 +507,109 @@ time (relative to this doc; never edited on disk).
     if (idx < 0) return;
     this.editor.focus();
     this.editor.selectRange(idx, idx + key.length + 1);
+  }
+
+  // ---- stylesheet pane (L4) ------------------------------------------------
+
+  /** Resolve the frontmatter `stylesheet:` file next to the doc and load
+   *  it into the pane (hidden until the Style button; path remembered). */
+  private async loadStyle(md: string): Promise<void> {
+    this.stylePath = null;
+    this.stylePane.clear();
+    const ref = frontmatterField(md, 'stylesheet');
+    if (!(this.link instanceof ServerFileLink) || !ref) return;
+    const path = `${this.link.path.replace(/\/[^/]*$/, '')}/${ref}`;
+    try {
+      const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(path)}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      this.stylePath = path;
+      this.stylePane.load(ref, await r.text());
+    } catch (err) {
+      this.deps.status(`stylesheet "${ref}" not loaded: ${String(err)}`);
+    }
+  }
+
+  private async saveStyle(text: string): Promise<void> {
+    if (!this.stylePath) throw new Error('no stylesheet loaded');
+    const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(this.stylePath)}`, {
+      method: 'POST',
+      body: text,
+    });
+    if (!r.ok) throw new Error(await r.text());
+    this.deps.status(`Saved → ${this.stylePath}`);
+    void this.compile('pdf');
+  }
+
+  /** Light up the pane rule(s) governing the source caret's line. */
+  private revealStyleRule(): void {
+    const pos = this.editor.selectionStart;
+    const line = this.editor.view.state.doc.lineAt(pos).text;
+    this.stylePane.reveal(selectorsForLine(line));
+  }
+
+  // ---- place panel (L3) ----------------------------------------------------
+
+  /** One row per labeled figure in the source; the 3×3 grid picks the page
+   *  corner. A click rewrites the `figure#label { at: … }` rule in the
+   *  stylesheet (the native text — never the output) and recompiles. */
+  private renderPlace(): void {
+    this.placeBox.replaceChildren();
+    const head = document.createElement('b');
+    head.textContent = `Place figures → ${this.stylePath?.replace(/^.*\//, '') ?? ''}`;
+    this.placeBox.append(head);
+    const labels: string[] = [];
+    for (const m of this.editor.value.matchAll(/!\[[^\]]*\]\([^)]*\)\s*\{[^}]*#((?:fig|tab):[\w.-]+)[^}]*\}/g)) {
+      if (!labels.includes(m[1])) labels.push(m[1]);
+    }
+    if (!labels.length) {
+      const hint = document.createElement('div');
+      hint.className = 'doc-place-hint';
+      hint.textContent = 'no {#fig:…} figures here — give one an id in its braces to place it';
+      this.placeBox.append(hint);
+      return;
+    }
+    const layouts = parseStyle(this.stylePane.current).objectLayouts;
+    const slots: [string, string][] = [
+      ['top-left', '↖'], ['top', '↑'], ['top-right', '↗'],
+      ['left', '←'], ['center', '▣'], ['right', '→'],
+      ['bottom-left', '↙'], ['bottom', '↓'], ['bottom-right', '↘'],
+    ];
+    for (const label of labels) {
+      const row = document.createElement('div');
+      row.className = 'doc-place-row';
+      const name = document.createElement('span');
+      name.className = 'doc-place-name';
+      name.textContent = label;
+      const grid = document.createElement('div');
+      grid.className = 'doc-place-grid';
+      const cur = layouts[label]?.at ?? '';
+      for (const [at, glyph] of slots) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = glyph;
+        b.title = at;
+        if (cur === at) b.classList.add('on');
+        b.addEventListener('click', () => this.setFigureAt(label, at));
+        grid.append(b);
+      }
+      const auto = document.createElement('button');
+      auto.type = 'button';
+      auto.className = 'auto';
+      auto.textContent = 'auto';
+      auto.title = 'no rule — flow in place (or follow the figure default)';
+      if (!cur) auto.classList.add('on');
+      auto.addEventListener('click', () => this.setFigureAt(label, ''));
+      grid.append(auto);
+      row.append(name, grid);
+      this.placeBox.append(row);
+    }
+  }
+
+  private setFigureAt(label: string, at: string): void {
+    const next = upsertRule(this.stylePane.current, `figure#${label}`, 'at', at);
+    this.stylePane.setDraft(next);
+    void this.stylePane.save();
+    this.renderPlace();
   }
 
   // ---- citations ----------------------------------------------------------
@@ -672,12 +814,13 @@ time (relative to this doc; never edited on disk).
     const max = pagesMax(this.editor.value);
     const pages = this.lastPages > 0 ? ` · ${this.lastPages}${max > 0 ? ` / ${max}` : ''} pages` : '';
     const words = ` · ${wordCount(this.editor.value).toLocaleString()} words`;
+    const styleDirty = this.stylePane.unsaved ? ' · style unsaved' : '';
     let warn = '';
     if (this.bibLoaded) {
       const unknown = [...new Set(citeKeys(this.editor.value))].filter((k) => !this.bibKeys.has(k));
       if (unknown.length > 0) warn = ` · ⚠ not in library: ${unknown.join(', ')}`;
     }
     if (!this.refsBox.hidden) this.renderRefs();
-    this.deps.status(`${this.name}${pages}${words}${this.dirty ? ' · unsaved' : ''}${warn}`);
+    this.deps.status(`${this.name}${pages}${words}${this.dirty ? ' · unsaved' : ''}${styleDirty}${warn}`);
   }
 }

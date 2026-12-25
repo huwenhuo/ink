@@ -322,6 +322,9 @@ export class CodeEditor {
     }
   }
 
+  /** Fired on doc changes and cursor moves (L4 reveal-in-stylesheet). */
+  onCursor: (() => void) | null = null;
+
   constructor(
     private onChange: () => void,
     private onSave?: () => void,
@@ -387,6 +390,7 @@ export class CodeEditor {
           ]),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !this.silent) this.onChange();
+            if ((u.selectionSet || u.docChanged) && this.onCursor) this.onCursor();
             // vim's insert mode tags typed text userEvent "input", but CM's
             // activateOnTyping only wakes for "input.type" — so with vim on,
             // typing never opens the popup. Kick the query ourselves; the

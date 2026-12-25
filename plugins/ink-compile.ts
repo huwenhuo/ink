@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { expandIncludes } from './ink-include';
+import { parseStyle } from './ink-style';
 
 const run = promisify(execFile);
 
@@ -126,6 +127,34 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     });
     await writeFile(tmpMd, mdText, 'utf8');
 
+    // document stylesheet (`stylesheet: x.style` in frontmatter, resolved
+    // next to the doc): typst rules go into the head below, figure defaults
+    // into the lua filter's env (inline braces still win over both)
+    let styleHead = '';
+    const figEnv: Record<string, string> = {};
+    const sheet = frontmatterValue(mdText, 'stylesheet');
+    if (sheet) {
+      const sheetPath = resolve(docDir, sheet);
+      if (!roots.some((r) => sheetPath === r || sheetPath.startsWith(r + sep))) {
+        return { ok: false, errors: `stylesheet "${sheet}": outside allowed roots` };
+      }
+      let st;
+      try {
+        st = parseStyle(await readFile(sheetPath, 'utf8'));
+      } catch {
+        return { ok: false, errors: `stylesheet "${sheet}": not found next to the document` };
+      }
+      if (!st.ok) return { ok: false, errors: st.errors.join('\n') };
+      styleHead = st.typst;
+      if (st.figureDefaults.width) figEnv.INK_FIG_WIDTH = st.figureDefaults.width;
+      if (st.figureDefaults.placement) figEnv.INK_FIG_PLACEMENT = st.figureDefaults.placement;
+      // L1 layout mode: figure#label rules, `label=at=width;…` (lua-friendly)
+      const layout = Object.entries(st.objectLayouts)
+        .map(([label, l]) => `${label}=${l.at ?? ''}=${l.width ?? ''}`)
+        .join(';');
+      if (layout) figEnv.INK_FIG_LAYOUT = layout;
+    }
+
     // 1. markdown -> typst/docx/pptx (citeproc resolves [@keys] against the
     //    frontmatter bibliography; cwd=docDir so relative bib/figure paths
     //    resolve)
@@ -136,6 +165,19 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
         await run(pandocBin(), officeArgs(tmpMd, tdir, docDir, to, outOffice), { cwd: docDir, timeout: TIMEOUT_MS });
       } catch (e) {
         return { ok: false, errors: execErr(e) };
+      }
+      // Word wraps text around a figure only for anchored (floating) drawings
+      // and has no figure numbering for pandoc's captions. Best-effort:
+      // float placement= figures and number every "Figure N." caption.
+      if (to === 'docx') {
+        try {
+          await run('python3', [join(process.cwd(), 'scripts', 'docx_wrap.py'), outOffice, docPath], {
+            cwd: docDir,
+            timeout: 30000,
+          });
+        } catch {
+          /* export stays valid; figures just stay full-width inline */
+        }
       }
       return { ok: true, out: outOffice };
     }
@@ -154,7 +196,7 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       tmpTyp,
     ];
     try {
-      await run(pandocBin(), pandocArgs, { cwd: docDir, timeout: TIMEOUT_MS });
+      await run(pandocBin(), pandocArgs, { cwd: docDir, timeout: TIMEOUT_MS, env: { ...process.env, ...figEnv } });
     } catch (e) {
       return { ok: false, errors: execErr(e) };
     }
@@ -183,6 +225,9 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     if (margins) head += `#set page(margin: ${margins})\n`;
     const fontPt = frontmatterValue(mdText, 'font-size');
     if (fontPt) head += `#set text(size: ${fontPt})\n`;
+    // stylesheet rules last: they win over the preset and the frontmatter
+    // margin/font-size shorthands (later set/show rules take precedence)
+    head += styleHead;
     if (head) typ = head + '\n' + typ;
     await writeFile(tmpTyp, typ, 'utf8');
 

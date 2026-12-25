@@ -6,6 +6,47 @@
 -- Heading or Figure. placement=right mirrors it. Figures without a
 -- placement attribute pass through to pandoc's typst writer untouched
 -- (native full-width #figure).
+--
+-- Document stylesheet defaults (ink-style.ts -> ink-compile.ts) arrive as
+-- INK_FIG_WIDTH / INK_FIG_PLACEMENT env and apply wherever the braces omit
+-- that attribute; an explicit brace always wins, and placement=none pins a
+-- figure full-width even when the stylesheet sets a default side.
+
+local defW = os.getenv('INK_FIG_WIDTH')
+local defPl = os.getenv('INK_FIG_PLACEMENT')
+
+-- L1/L2 layout mode: per-figure rules from the stylesheet's `figure#label`
+-- blocks, serialized by ink-compile as `label=at=width;…`. A corner `at`
+-- (top/bottom + optional side) becomes #place(<align>, float: true) — the
+-- float flag makes typst RESERVE the figure's band in the flow, so prose
+-- stops above it (and the figure defers to the next page when the band
+-- would collide: LaTeX-style, no overlap, single pass). A side `at`
+-- (left/right) stays the L0 ink-wrap grid (text flows beside it).
+local layouts = {}
+local raw = os.getenv('INK_FIG_LAYOUT')
+if raw then
+  for spec in raw:gmatch('[^;]+') do
+    local label, at, w = spec:match('^([^=]+)=([^=]*)=(.*)$')
+    if label then layouts[label] = { at = #at > 0 and at or nil, width = #w > 0 and w or nil } end
+  end
+end
+
+local function sideOf(v)
+  if not v then return nil end
+  if v:find('left') then return 'left' end
+  if v:find('right') then return 'right' end
+  return nil
+end
+
+-- 'top-left' -> 'top + left'; bare 'top'/'bottom' center horizontally;
+-- anything else (sides, middle-*) is not a corner.
+local function cornerOf(v)
+  if not v then return nil end
+  local vert = v:match('^top') or v:match('^bottom')
+  if not vert then return nil end
+  local horiz = v:find('left') and 'left' or (v:find('right') and 'right' or 'center')
+  return vert .. ' + ' .. horiz
+end
 
 local function placedImage(block)
   if block.t ~= 'Figure' then return nil end
@@ -15,9 +56,20 @@ local function placedImage(block)
     img = b.content[1]
   end
   if img == nil then return nil end
-  local pl = img.attributes['placement']
-  if pl ~= 'left' and pl ~= 'right' then return nil end
-  return img, pl
+  local id = block.attr and block.attr.identifier
+  local lay = id and layouts[id]
+  -- precedence: inline braces > figure#label > document defaults
+  local pl = img.attributes['placement'] or sideOf(img.attributes['pos'])
+    or sideOf(lay and lay.at) or defPl
+  -- a corner wins over side-wrap, but only from the winning source: braces
+  -- pos=…, else the rule's at (unless braces already set placement/pos)
+  local corner = cornerOf(img.attributes['pos'])
+  if not corner and not img.attributes['placement'] and not img.attributes['pos'] then
+    corner = cornerOf(lay and lay.at)
+  end
+  if pl ~= 'left' and pl ~= 'right' then pl = nil end
+  if pl == nil and corner == nil then return nil end
+  return img, pl, lay, corner
 end
 
 local function esc(s)
@@ -50,9 +102,21 @@ function Pandoc(doc)
   local out = {}
   local i = 1
   while i <= #blocks do
-    local img, pl = placedImage(blocks[i])
+    local img, pl, lay, corner = placedImage(blocks[i])
     if img == nil then
       out[#out + 1] = blocks[i]
+      i = i + 1
+    elseif corner then
+      -- L2: pinned to a page corner; float:true reserves the band so the
+      -- prose around it never collides. Nothing is absorbed — the text
+      -- flows (and page-breaks) around the reservation on its own.
+      local w = img.attributes['width'] or (lay and lay.width) or defW or '42%'
+      local cap = pandoc.utils.stringify(blocks[i].caption.long)
+      local id = blocks[i].attr and blocks[i].attr.identifier
+      local label = (id and id ~= '') and ('<' .. id .. '>') or ''
+      out[#out + 1] = pandoc.RawBlock('typst',
+        string.format('#place(%s, float: true)[\n#figure(image("%s", width: %s), caption: [%s]) %s\n]',
+          corner, img.src, w, esc(cap), label))
       i = i + 1
     else
       local cell = {}
@@ -66,7 +130,7 @@ function Pandoc(doc)
         cell[#cell + 1] = blocks[j]
         j = j + 1
       end
-      local w = img.attributes['width'] or '42%'
+      local w = img.attributes['width'] or (lay and lay.width) or defW or '42%'
       local cap = pandoc.utils.stringify(blocks[i].caption.long)
       local id = blocks[i].attr and blocks[i].attr.identifier
       if #cell == 0 then

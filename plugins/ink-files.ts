@@ -214,7 +214,7 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
         .sort((a, b) => a.localeCompare(b));
       const fileInfos = await Promise.all(
         entries
-          .filter((e) => e.isFile() && !e.name.startsWith('.') && /\.(svg|md|bib)$/i.test(e.name))
+          .filter((e) => e.isFile() && !e.name.startsWith('.') && /\.(svg|md|bib|style)$/i.test(e.name))
           .map(async (e) => {
             const fs = await stat(join(path, e.name)).catch(() => null);
             return { name: e.name, size: fs?.size ?? 0, mtimeMs: fs?.mtimeMs ?? 0 };
@@ -292,9 +292,9 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result));
     } else if (url.pathname === '/ink-api/file' && req.method === 'POST') {
-      if (!/\.(svg|md|bib)$/i.test(path)) {
+      if (!/\.(svg|md|bib|style)$/i.test(path)) {
         res.statusCode = 400;
-        res.end('only .svg/.md/.bib writes are allowed');
+        res.end('only .svg/.md/.bib/.style writes are allowed');
         return;
       }
       const chunks: Buffer[] = [];
