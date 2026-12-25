@@ -568,3 +568,7 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .doc-place-grid button:hover { background: #464b53; }
 .doc-place-grid button.on { background: #d97c34; color: #1e2126; border-color: #d97c34; }
 .doc-place-grid button.auto { width: auto; padding: 0 6px; margin-left: 4px; }
+
+/* standalone .style file view (opened from the file panel, not via a doc) */
+.style-view { position: absolute; inset: 0; z-index: 2; background: #26292e; }
+.style-view .doc-style { position: absolute; inset: 0; width: auto; top: 0; border-left: none; }

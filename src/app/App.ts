@@ -24,6 +24,7 @@ import { Overlay } from '../core/view/Overlay';
 import { Stage } from '../core/view/Stage';
 import { Viewport } from '../core/view/Viewport';
 import { DocModule } from '../modules/doc/DocModule';
+import { StylePane } from '../modules/doc/StylePane';
 import { RefsModule } from '../modules/refs/RefsModule';
 import { NodeModule } from '../modules/nodes/NodeModule';
 import { TextRecoverModule } from '../modules/textrecover/TextRecoverModule';
@@ -70,6 +71,9 @@ export class App {
   private hint: HTMLElement;
   private zoomLabel: HTMLElement;
   private docName: HTMLElement;
+  /** Standalone editor for .style files opened directly from the panel. */
+  private styleView: StylePane;
+  private styleWrap: HTMLDivElement;
   private statusText: HTMLElement;
   private fileInput: HTMLInputElement;
   private link: FileLink | null = null;
@@ -167,6 +171,24 @@ export class App {
         this.applyMode();
       },
     });
+    this.styleView = new StylePane({
+      onSave: async (text) => {
+        if (!(this.link instanceof ServerFileLink)) throw new Error('no file link');
+        const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(this.link.path)}`, {
+          method: 'POST',
+          body: text,
+        });
+        if (!r.ok) throw new Error(await r.text());
+        this.setStatus(`Saved → ${this.link.path}`);
+      },
+      onDirty: () => {},
+      status: (t) => this.setStatus(t),
+    });
+    this.styleWrap = document.createElement('div');
+    this.styleWrap.className = 'style-view';
+    this.styleWrap.hidden = true;
+    this.styleWrap.append(this.styleView.element);
+    host.append(this.styleWrap);
     this.browser = new FileBrowser((path) => {
       const cut = path.lastIndexOf('/');
       if (cut > 0) this.lastDir = path.slice(0, cut);
@@ -302,7 +324,7 @@ export class App {
 
     // don't let a tab close with un-saved edits silently
     window.addEventListener('beforeunload', (e) => {
-      if (this.docs.unsaved || this.refs.unsaved) e.preventDefault();
+      if (this.docs.unsaved || this.refs.unsaved || this.styleView.unsaved) e.preventDefault();
     });
 
     this.applyMode(); // initial toolbar = "empty" until a file opens
@@ -319,10 +341,28 @@ export class App {
 
   openText(name: string, text: string, link: FileLink | null = null): void {
     if (/\.(md|markdown)$/i.test(name)) {
+      this.styleWrap.hidden = true;
       this.refs.exit();
       this.docs.enter(name, text, link);
       return;
     }
+    // .style (and .bib outside refs mode): plain text editor, Ctrl+S writes
+    if (/\.(style|bib)$/i.test(name)) {
+      if (this.docs.active) this.docs.exit();
+      this.refs.exit();
+      this.doc.clear();
+      this.stage.setDocument(null);
+      this.tree.setDocument(null);
+      this.styleView.load(name, text);
+      this.styleView.show();
+      this.styleWrap.hidden = false;
+      this.docName.textContent = name;
+      this.setLink(link);
+      this.hint.style.display = 'none';
+      this.applyMode();
+      return;
+    }
+    this.styleWrap.hidden = true;
     if (this.docs.active) this.docs.exit();
     this.refs.exit();
     const result = this.doc.load(text, name);
@@ -347,7 +387,8 @@ export class App {
   }
 
   /** The editing context the toolbar follows (data-modes in index.html). */
-  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' {
+  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' | 'style' {
+    if (!this.styleWrap.hidden) return 'style';
     if (this.refs.active) return 'refs';
     if (this.docs.active) return 'doc';
     if (!this.doc.isEmpty) return 'svg';
@@ -386,17 +427,19 @@ export class App {
 
   /** Only real work files get restored on reload — not app chrome like
    *  index.html/package.json, which the file panel happily lists. */
-  private static readonly RESTORABLE = /\.(md|markdown|svg|bib)$/i;
+  private static readonly RESTORABLE = /\.(md|markdown|svg|bib|style)$/i;
 
   /** Close the open file: back to the start screen, watcher off, and the
    *  session-restore entry is removed so it does not come back next time. */
   closeFile(): void {
     const name = this.docName.textContent || this.link?.label || '';
-    if ((this.docs.unsaved || this.refs.unsaved) &&
+    if ((this.docs.unsaved || this.refs.unsaved || this.styleView.unsaved) &&
         !window.confirm(`${name ? `${name}: ` : ''}unsaved changes — close anyway?`)) return;
     this.nodes.exit();
     this.docs.exit();
     this.refs.exit();
+    this.styleWrap.hidden = true;
+    this.styleView.clear();
     this.setLink(null); // stops the FileWatcher
     this.doc.clear();
     this.stage.setDocument(null);
@@ -450,6 +493,10 @@ export class App {
 
   /** Save to the linked file, or download when unlinked. */
   async save(): Promise<void> {
+    if (!this.styleWrap.hidden) {
+      await this.styleView.save();
+      return;
+    }
     if (this.docs.active) {
       await this.docs.save();
       return;
@@ -537,6 +584,10 @@ export class App {
   /** External change detected: re-read the file, keep the view. */
   private async reloadFromDisk(): Promise<void> {
     if (!this.link || this.reloading) return;
+    if (!this.styleWrap.hidden && this.styleView.unsaved) {
+      this.setStatus(`${this.link.label} changed on disk — kept your unsaved edits (Save overwrites)`);
+      return;
+    }
     this.reloading = true;
     try {
       const text = await this.link.read();
