@@ -572,3 +572,5 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 /* standalone .style file view (opened from the file panel, not via a doc) */
 .style-view { position: absolute; inset: 0; z-index: 2; background: #26292e; }
 .style-view .doc-style { position: absolute; inset: 0; width: auto; top: 0; border-left: none; }
+.doc-place-page { flex: none; color: #9fd08f; font-size: 11px; min-width: 22px; text-align: right; }
+.doc-place-page.off { color: #6b7078; }

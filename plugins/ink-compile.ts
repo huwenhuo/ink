@@ -25,12 +25,24 @@ const run = promisify(execFile);
 
 const TIMEOUT_MS = 30_000;
 
+/** Where a labeled figure actually landed (caption matched in the PDF). */
+export interface FigurePlacement {
+  label: string;
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface CompileResult {
   ok: boolean;
   pages?: number;
   errors?: string;
   /** absolute path of the produced artifact (pdf/docx) when ok */
   out?: string;
+  /** pdf compiles only: page + rect per labeled figure */
+  figures?: FigurePlacement[];
 }
 
 function tool(envVar: string, fallback: string): string {
@@ -195,6 +207,11 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       '-o',
       tmpTyp,
     ];
+    // the lua filter writes the figure manifest here; ink_figloc.py matches
+    // it back against the PDF so the UI can say which page each figure is on
+    await mkdir(buildDir, { recursive: true });
+    const manifest = join(buildDir, `${stem}.figmanifest`);
+    figEnv.INK_FIG_MANIFEST = manifest;
     try {
       await run(pandocBin(), pandocArgs, { cwd: docDir, timeout: TIMEOUT_MS, env: { ...process.env, ...figEnv } });
     } catch (e) {
@@ -232,7 +249,6 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     await writeFile(tmpTyp, typ, 'utf8');
 
     // 3. typst -> pdf; --root must cover figure paths that climb above docDir
-    await mkdir(buildDir, { recursive: true });
     const outPdf = join(buildDir, `${stem}.pdf`);
     try {
       await run(
@@ -251,7 +267,20 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       await copyFile(outPdf, join(outDir, `${stem}.pdf`));
     }
 
-    return { ok: true, pages: await pageCount(outPdf), out: outPdf };
+    // best-effort: where did the labeled figures actually land?
+    let figures: FigurePlacement[] | undefined;
+    try {
+      const { stdout } = await run(
+        pythonBin(),
+        ['-I', join(process.cwd(), 'scripts', 'ink_figloc.py'), outPdf, manifest],
+        { timeout: 20_000 },
+      );
+      figures = JSON.parse(stdout) as FigurePlacement[];
+    } catch {
+      /* placement reporting is extra; never fails a compile */
+    }
+
+    return { ok: true, pages: await pageCount(outPdf), out: outPdf, figures };
   } finally {
     await rm(tmpMd, { force: true }).catch(() => {});
     await rm(tmpTyp, { force: true }).catch(() => {});

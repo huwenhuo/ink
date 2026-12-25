@@ -96,8 +96,46 @@ function Str(s)
   end
 end
 
+-- figure manifest for the server (INK_FIG_MANIFEST): typst numbers figures
+-- in anchor order, so the Nth image-Figure block IS "Figure N". The compile
+-- step matches these captions back against the PDF (scripts/ink_figloc.py)
+-- to report which PAGE each labeled figure landed on.
+local function escjson(s)
+  return (s:gsub('["\\]', '\\%0'):gsub('%c', ' '))
+end
+
+local function writeManifest(figs)
+  local path = os.getenv('INK_FIG_MANIFEST')
+  if not path then return end
+  local parts = {}
+  for _, e in ipairs(figs) do
+    parts[#parts + 1] = string.format('{"n":%d,"label":"%s","caption":"%s"}',
+      e.n, escjson(e.label or ''), escjson((e.caption or ''):sub(1, 60)))
+  end
+  local f = io.open(path, 'w')
+  if f then f:write('[' .. table.concat(parts, ',') .. ']'); f:close() end
+end
+
+local function imageFigure(b)
+  if b.t ~= 'Figure' then return false end
+  local c = b.content[1]
+  return c and (c.t == 'Plain' or c.t == 'Para') and c.content[1] and c.content[1].t == 'Image'
+end
+
 function Pandoc(doc)
   doc.blocks = doc.blocks:walk({ Str = Str })
+  local figs, n = {}, 0
+  for _, b in ipairs(doc.blocks) do
+    if imageFigure(b) then
+      n = n + 1
+      figs[#figs + 1] = {
+        n = n,
+        label = b.attr and b.attr.identifier or '',
+        caption = b.caption and pandoc.utils.stringify(b.caption.long) or '',
+      }
+    end
+  end
+  writeManifest(figs)
   local blocks = doc.blocks
   local out = {}
   local i = 1

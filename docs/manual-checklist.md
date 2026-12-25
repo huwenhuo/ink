@@ -112,3 +112,8 @@ Everything below runs in the browser; compile happens server-side.
     re-renders with the figure bottom-right. `auto` removes the rule.
     Open the .style in a shell: only that one line changed. Figures
     without ids: the panel says so.
+24. **Figure page badges** — open a doc with labeled figures + a
+    stylesheet → Render → **Place**: each row shows `p2`-style badge =
+    the page that figure landed on in the last render (`?` before the
+    first render). Move the figure's line in the source, Render again
+    → badge follows.

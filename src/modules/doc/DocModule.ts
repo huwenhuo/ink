@@ -34,11 +34,21 @@ export interface DocModuleDeps {
   onMode: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
 }
 
+interface FigurePlacement {
+  label: string;
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 interface CompileResponse {
   ok: boolean;
   pages?: number;
   errors?: string;
   out?: string;
+  figures?: FigurePlacement[];
 }
 
 interface FitResponse {
@@ -79,6 +89,8 @@ export class DocModule {
   private compiling = false;
   private queued = false;
   private lastPages = 0;
+  /** where each labeled figure landed in the last compiled PDF */
+  private figPages = new Map<string, FigurePlacement>();
   private citePanel: CitePanel;
   private refsBox: HTMLDivElement;
   private checkBox: HTMLDivElement;
@@ -234,6 +246,7 @@ export class DocModule {
       this.savedText = text;
       this.setDirty(false);
       this.lastPages = 0;
+      this.figPages.clear();
     } else if (!this.dirty) {
       this.editor.value = text;
       this.savedText = text;
@@ -580,6 +593,13 @@ time (relative to this doc; never edited on disk).
       const name = document.createElement('span');
       name.className = 'doc-place-name';
       name.textContent = label;
+      const pl = this.figPages.get(label);
+      const badge = document.createElement('span');
+      badge.className = 'doc-place-page' + (pl ? '' : ' off');
+      badge.textContent = pl ? `p${pl.page}` : '?';
+      badge.title = pl
+        ? `lands on page ${pl.page} in the last render (move its line in the source to change pages)`
+        : 'Render the PDF to see which page it lands on';
       const grid = document.createElement('div');
       grid.className = 'doc-place-grid';
       const cur = layouts[label]?.at ?? '';
@@ -600,7 +620,7 @@ time (relative to this doc; never edited on disk).
       if (!cur) auto.classList.add('on');
       auto.addEventListener('click', () => this.setFigureAt(label, ''));
       grid.append(auto);
-      row.append(name, grid);
+      row.append(name, badge, grid);
       this.placeBox.append(row);
     }
   }
@@ -703,6 +723,8 @@ time (relative to this doc; never edited on disk).
         this.errBox.hidden = true;
         this.iframe.src = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${Date.now()}`;
         this.lastPages = j.pages ?? 0;
+        this.figPages = new Map((j.figures ?? []).map((f) => [f.label, f]));
+        if (!this.placeBox.hidden) this.renderPlace();
         this.renderBtn?.classList.remove('stale');
         this.updateTitle();
         if (final) this.deps.status(`Exported pdf_files/${this.name.replace(/\.md$/i, '')}.pdf (${this.lastPages} pages)`);

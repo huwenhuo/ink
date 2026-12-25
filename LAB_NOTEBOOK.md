@@ -545,3 +545,17 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   - Manual browser checks pending: #21 (style-pane glow), #22 (Place
     panel). Commit queue now: stylesheets + L1 + L2 + L3 + L4 +
     us-letter fix + close btn + icon + docx_wrap.
+- Page-awareness for layout mode (same day, after first browser use of
+  Place): the user's spot-on critique — the slot grid says where ON a
+  page, but nothing said WHICH page a figure lands on (float deferral
+  makes that a compile-time fact). Now the compiler reports it: the
+  lua filter writes a figure manifest (Nth image-figure = "Figure N",
+  label + caption), scripts/ink_figloc.py matches each caption block
+  (starts "Figure N:", sits <60pt under an image — body refs have no
+  colon and no image, can't false-hit) against the PDF, and the
+  compile response gains figures:[{label,page,x,y,w,h}]. The Place
+  panel shows a p2 badge per figure (? until first render). Verified:
+  fig:bl p2, fig:tr p3, rects exact; plain doc returns [].
+  - Next honest step: `page: N` targeting — bounded solver inserting
+    #pagebreak() before the anchor until the figure's page matches
+    (can push later, never earlier; report when unreachable).
