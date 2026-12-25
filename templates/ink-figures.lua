@@ -151,10 +151,13 @@ function Pandoc(doc)
       local w = img.attributes['width'] or (lay and lay.width) or defW or '42%'
       local cap = pandoc.utils.stringify(blocks[i].caption.long)
       local id = blocks[i].attr and blocks[i].attr.identifier
+      -- the figure block is full-width by default (caption wraps at the
+      -- column), so place(bottom+right) would center the image instead of
+      -- hugging the corner: shrink the whole box to the figure width first
       local label = (id and id ~= '') and ('<' .. id .. '>') or ''
       out[#out + 1] = pandoc.RawBlock('typst',
-        string.format('#place(%s, float: true)[\n#figure(image("%s", width: %s), caption: [%s]) %s\n]',
-          corner, img.src, w, esc(cap), label))
+        string.format('#place(%s, float: true)[\n#box(width: %s)[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]\n]',
+          corner, w, img.src, esc(cap), label))
       i = i + 1
     else
       local cell = {}
