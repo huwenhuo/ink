@@ -3,6 +3,7 @@ import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
+import { anchorOf, listAnchors, reanchorFigure } from './mdAnchors';
 import { parseStyle, upsertRule } from '../../../plugins/ink-style';
 import {
   bibDisplayAuthor,
@@ -582,12 +583,15 @@ time (relative to this doc; never edited on disk).
       return;
     }
     const layouts = parseStyle(this.stylePane.current).objectLayouts;
+    const anchors = listAnchors(this.editor.value);
     const slots: [string, string][] = [
       ['top-left', '↖'], ['top', '↑'], ['top-right', '↗'],
       ['left', '←'], ['center', '▣'], ['right', '→'],
       ['bottom-left', '↙'], ['bottom', '↓'], ['bottom-right', '↘'],
     ];
     for (const label of labels) {
+      const item = document.createElement('div');
+      item.className = 'doc-place-item';
       const row = document.createElement('div');
       row.className = 'doc-place-row';
       const name = document.createElement('span');
@@ -621,7 +625,36 @@ time (relative to this doc; never edited on disk).
       auto.addEventListener('click', () => this.setFigureAt(label, ''));
       grid.append(auto);
       row.append(name, badge, grid);
-      this.placeBox.append(row);
+      item.append(row);
+
+      // anchor picker: the figure floats from this paragraph — its page
+      // follows the paragraph (LaTeX float semantics), so choosing the
+      // paragraph is how you choose the page
+      const anchored = anchorOf(this.editor.value, label, anchors);
+      const sel = document.createElement('select');
+      sel.className = 'doc-place-anchor';
+      sel.title = 'anchor paragraph — the figure floats near this text; its page follows the paragraph';
+      const placeholder = new Option(anchored ? '' : '— not anchored —', '');
+      placeholder.disabled = true;
+      if (anchored) placeholder.hidden = true;
+      sel.append(placeholder);
+      for (const a of anchors) {
+        if (a.kind === 'figure' || a.kind === 'other') continue;
+        const o = new Option(`${a.kind === 'heading' ? '§ ' : ''}${a.snippet}`, String(a.index));
+        if (anchored?.index === a.index) o.selected = true;
+        sel.append(o);
+      }
+      sel.addEventListener('change', () => {
+        const a = anchors[parseInt(sel.value, 10)];
+        if (!a) return;
+        const out = reanchorFigure(this.editor.value, label, a.end);
+        if (out == null) return;
+        this.editor.value = out;
+        this.setDirty(true);
+        void this.save(); // writes the md + recompiles; badges refresh via compile
+      });
+      item.append(sel);
+      this.placeBox.append(item);
     }
   }
 

@@ -574,3 +574,9 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .style-view .doc-style { position: absolute; inset: 0; width: auto; top: 0; border-left: none; }
 .doc-place-page { flex: none; color: #9fd08f; font-size: 11px; min-width: 22px; text-align: right; }
 .doc-place-page.off { color: #6b7078; }
+.doc-place-item { padding: 6px 0; border-bottom: 1px solid #2c3036; }
+.doc-place-item .doc-place-row { border-bottom: none; padding: 0; }
+.doc-place-anchor {
+  width: 100%; margin-top: 5px; background: #23262a; color: #a8adb5;
+  border: 1px solid #464b53; border-radius: 4px; font-size: 11px; padding: 2px 4px;
+}

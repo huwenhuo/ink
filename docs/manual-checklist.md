@@ -117,3 +117,9 @@ Everything below runs in the browser; compile happens server-side.
     the page that figure landed on in the last render (`?` before the
     first render). Move the figure's line in the source, Render again
     → badge follows.
+25. **Paragraph anchor** — Place panel → each figure row has a dropdown
+    of paragraphs/headings; the current anchor is selected. Pick a
+    later paragraph → the `![…]{#fig:x}` line MOVES in the source after
+    that paragraph, the doc saves, the preview re-renders and the page
+    badge follows. Undo with Ctrl+Z in the source (it's a plain text
+    move).

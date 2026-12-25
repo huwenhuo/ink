@@ -559,3 +559,15 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   - Next honest step: `page: N` targeting — bounded solver inserting
     #pagebreak() before the anchor until the figure's page matches
     (can push later, never earlier; report when unreachable).
+- Paragraph anchors (same day): the user's alternative to `page: N`
+  targeting — "align the figure with which paragraph" — is the better
+  primitive: paragraphs are stable, page numbers shift. src/
+  modules/doc/mdAnchors.ts (pure, 9 tests, 170 total): listAnchors
+  (blank-line blocks + heading context + spans), anchorOf (last
+  non-figure block before the figure line), reanchorFigure (move the
+  ![..]{#label} line after the chosen block, blank-line hygiene,
+  paragraph text untouched). Place panel: anchor <select> per figure
+  (§ headings, snippet paragraphs, current preselected); choosing one
+  rewrites the md (native edit), saves, recompiles. E2E: fig:bl
+  re-anchored to the last section moved page 2 -> 4, corner kept.
+  LaTeX float semantics, no solver.
