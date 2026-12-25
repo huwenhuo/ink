@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ink — SVG plot editor</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles/app.css" />
   </head>
   <body>
@@ -17,6 +20,7 @@
         <button id="btn-files" type="button" data-modes="svg empty doc refs" title="File panel (\)">📁</button>
         <button id="btn-open-local" type="button" data-modes="svg empty" title="Open a local file with live reload (Chrome/Edge)" hidden>Open local…</button>
         <button id="btn-save" type="button" data-modes="svg doc" title="Save (Ctrl+S)">Save</button>
+        <button id="btn-close" type="button" data-modes="svg doc refs" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
         <button id="btn-text" type="button" data-modes="svg" title="Add text / panel letters: click where it should start">T</button>
         <button id="btn-rect" type="button" data-modes="svg" title="Draw rectangle (drag; Shift = square)">▭</button>
         <button id="btn-ellipse" type="button" data-modes="svg" title="Draw ellipse (drag; Shift = circle)">◯</button>

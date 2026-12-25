@@ -388,6 +388,36 @@ export class App {
    *  index.html/package.json, which the file panel happily lists. */
   private static readonly RESTORABLE = /\.(md|markdown|svg|bib)$/i;
 
+  /** Close the open file: back to the start screen, watcher off, and the
+   *  session-restore entry is removed so it does not come back next time. */
+  closeFile(): void {
+    const name = this.docName.textContent || this.link?.label || '';
+    if ((this.docs.unsaved || this.refs.unsaved) &&
+        !window.confirm(`${name ? `${name}: ` : ''}unsaved changes — close anyway?`)) return;
+    this.nodes.exit();
+    this.docs.exit();
+    this.refs.exit();
+    this.setLink(null); // stops the FileWatcher
+    this.doc.clear();
+    this.stage.setDocument(null);
+    this.tree.setDocument(null);
+    this.selection.clear();
+    this.history.clear();
+    this.bboxIndex.invalidate();
+    this.docName.textContent = '';
+    this.files.setActive('');
+    localStorage.removeItem('ink.lastFile');
+    // drop ?open= so a browser reload doesn't reopen the file
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('open')) {
+      params.delete('open');
+      const q = params.toString();
+      history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : ''));
+    }
+    this.setStatus('Closed');
+    this.applyMode();
+  }
+
   /** Open a server-side file by absolute path and watch it for changes. */
   async openByPath(path: string): Promise<void> {
     const p = path.trim();
@@ -533,6 +563,7 @@ export class App {
     });
     document.getElementById('btn-open-local')!.addEventListener('click', () => void this.openLocal());
     document.getElementById('btn-save')!.addEventListener('click', () => void this.save());
+    document.getElementById('btn-close')!.addEventListener('click', () => this.closeFile());
     document.getElementById('btn-text')!.addEventListener('click', () => {
       if (this.doc.isEmpty) this.setStatus('Open a document first');
       else this.text.enterAddMode();

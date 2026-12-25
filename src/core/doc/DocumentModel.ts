@@ -22,6 +22,14 @@ export class DocumentModel {
     return this.svg === null;
   }
 
+  /** Back to the no-document state (file closed). */
+  clear(): void {
+    this.svg = null;
+    this.sizePx = null;
+    this.viewBox = null;
+    this.fileName = '';
+  }
+
   /** Parse, sanitize, and normalize an SVG source string. */
   load(text: string, fileName: string): LoadResult {
     const parsed = new DOMParser().parseFromString(text, 'image/svg+xml');

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbf9f3"/>
+      <stop offset="1" stop-color="#efeadd"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d94040"/>
+      <stop offset="0.45" stop-color="#b31824"/>
+      <stop offset="0.66" stop-color="#8c1420"/>
+      <stop offset="0.8" stop-color="#16294d"/>
+      <stop offset="1" stop-color="#0a0a0c"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#paper)"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#d9d2bf" stroke-width="1.5"/>
+  <!-- soft shadow the drop casts on the paper -->
+  <ellipse cx="32" cy="53" rx="13" ry="3.2" fill="#0a0a0c" opacity="0.16"/>
+  <!-- the ink drop -->
+  <path d="M32 8 C32 8 50 29.5 50 40 A18 18 0 1 1 14 40 C14 29.5 32 8 32 8 Z" fill="url(#ink)"/>
+  <!-- gloss highlight -->
+  <ellipse cx="25.5" cy="33" rx="4.6" ry="8" fill="#ffffff" opacity="0.38" transform="rotate(-18 25.5 33)"/>
+  <circle cx="38" cy="46" r="2.2" fill="#ffffff" opacity="0.14"/>
+</svg>
