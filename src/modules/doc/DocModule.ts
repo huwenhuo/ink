@@ -571,6 +571,10 @@ time (relative to this doc; never edited on disk).
     const head = document.createElement('b');
     head.textContent = `Place figures → ${this.stylePath?.replace(/^.*\//, '') ?? ''}`;
     this.placeBox.append(head);
+    const legend = document.createElement('div');
+    legend.className = 'doc-place-hint';
+    legend.textContent = '← → wrap text beside · ↖ ↗ ↙ ↘ ↑ ↓ pin to a page corner (text stops above the band)';
+    this.placeBox.append(legend);
     const labels: string[] = [];
     for (const m of this.editor.value.matchAll(/!\[[^\]]*\]\([^)]*\)\s*\{[^}]*#((?:fig|tab):[\w.-]+)[^}]*\}/g)) {
       if (!labels.includes(m[1])) labels.push(m[1]);
@@ -611,7 +615,12 @@ time (relative to this doc; never edited on disk).
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = glyph;
-        b.title = at;
+        b.title =
+          at === 'left' || at === 'right'
+            ? `${at} — text wraps beside the figure`
+            : at === 'center'
+              ? 'center — flows in place, no wrap'
+              : `${at} — corner band: text stops above it`;
         if (cur === at) b.classList.add('on');
         b.addEventListener('click', () => this.setFigureAt(label, at));
         grid.append(b);
