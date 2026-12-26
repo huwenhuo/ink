@@ -584,3 +584,9 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
     x298-539 (right margin 538, gap -1pt), bottom band page 1, caption
     under it, zero text overlap, ADAPT-IT paragraph same page; docx
     anchor page-relative (6.49in from page top) + wrapSquare.
+  - User tripped the band/wrap trap on the real doc: clicking ↘ on
+    Figure 2 (fig:survival) replaced its side-wrap with a corner band —
+    correct semantics (typst reserves the band, text stops above; only
+    ← → wrap beside) but invisible in the UI. Added a legend line +
+    per-slot tooltips to the Place panel. "Corner AND beside" remains
+    L2b (deferred). 37 min left in session — stopping feature work.
