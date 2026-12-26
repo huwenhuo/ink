@@ -625,3 +625,12 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
     (footnotes, thesis-scale pagination cliff). Will-not-chase list
     recorded. typst stays default backend; md/.style/.bib stay the only
     source of truth.
+  - "Should we keep interactive?" — yes to the goal, no to the expensive
+    route: gestures need click targets (ink_figloc rects) + source
+    writing (upsertRule), not a live DOM. Rephased the roadmap: A′
+    .style completeness + L2b typst solver (needed regardless), B′
+    overlay gestures on the PDF preview with commit-on-mouseup
+    (~2-3 s recompile per gesture, preview is always the real output),
+    C′ the HTML/DOM backend demoted to conditional — built only if B′
+    proves recompile latency unbearable. Tests the latency bet before
+    paying for a second layout engine.

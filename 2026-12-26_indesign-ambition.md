@@ -11,6 +11,28 @@ intersection — no tool has both direct manipulation and a text source.
 One-line version: **layout that agents drive and humans approve** —
 gestures and LLM edits write the same `.style`/md diff.
 
+## Revised phasing (2026-12-26, after the "should we keep interactive?" question)
+
+Interactive stays the goal, but it does NOT require a live DOM.
+Gestures need click targets + source-writing, both already built:
+`ink_figloc` returns every figure's exact rect, and `upsertRule`/
+`reanchorFigure` turn input into native-file edits. So:
+
+- **A′ (now): `.style` completeness** — gap/caption/float/page props +
+  the L2b wrap solver (typst-only, design note in
+  2026-12-25_layout-mode.md). Required regardless of interactivity:
+  the PDF itself must implement every placement feature.
+- **B′: overlay gestures on the PDF preview** — page image + HTML
+  overlay handles at figloc rects; drag/resize commits on mouseup
+  (rewrite at:/width:/anchor, recompile ~2–3 s). Always the real
+  output, no second engine.
+- **C′ (conditional): the HTML/DOM backend below** — built only if
+  B′ shows commit-on-recompile latency is unbearable in practice.
+  It was always a bet about measurement speed; B′ tests the bet
+  before we pay a second layout engine + preview≠output divergence.
+
+The original Phase A/B/C below stay as the C′-branch plan.
+
 ## Phase A — live layout backend (HTML)
 
 Goal: the preview becomes live DOM with real text wrap; L2b dies.
