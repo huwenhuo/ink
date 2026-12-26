@@ -46,13 +46,21 @@ Done when a figure can be placed and resized entirely by mouse and
 
 ## Phase C — manuscript depth
 
-1. Footnotes + cross-reference parity in the HTML backend.
-2. Tables, multi-panel figures.
-3. Thesis-length stress: page virtualization / incremental pagination
-   — the one real cliff (Paged.js-class pagination is known-slow at
-   300 pages); test before falling in love.
-4. Style pane grows paragraph/character-style UI (InDesign's styles
-   model, `.style`-native).
+Already shipped in the typst backend (verified 2026-12-26): footnotes
+(pandoc → `#footnote`, page-foot placement), tables (`#table`),
+cross-refs (`#fig:/#sec:/#tab:/#eq:` → `@x`), multi-panel images,
+long-document pagination. Phase C is therefore mostly PORTS to the
+live HTML backend, plus the genuinely new:
+
+1. Port: footnotes (Paged.js), cross-refs, tables into the HTML
+   backend — the live view must reach parity with the PDF view.
+2. New: subfigure refs (fig:nsclc a/b/c) — none exist in any backend.
+3. New: thesis-length live pagination — page virtualization /
+   incremental re-solve; the one real cliff (Paged.js-class
+   pagination is known-slow at 300 pages); test before falling in
+   love. (The typst backend already handles long docs fine.)
+4. New: named paragraph/character styles UI (InDesign's styles model,
+   `.style`-native) — today's `.style` is element-level only.
 
 ## Will not chase
 
