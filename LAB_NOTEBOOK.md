@@ -590,3 +590,15 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
     ← → wrap beside) but invisible in the UI. Added a legend line +
     per-slot tooltips to the Place panel. "Corner AND beside" remains
     L2b (deferred). 37 min left in session — stopping feature work.
+  - Backend question (user): "should we replace typst? commercial
+    options? LyX?" — answered no: LyX is a LaTeX GUI (and LaTeX bottom
+    floats are bands too, so it wouldn't even fix L2b); commercial
+    wrap-beside exists only in interactive GUI layout apps (InDesign
+    anchored objects — violates the text-source mandate); Prince/AH
+    Formatter have band semantics like typst. Checked typst tracker: no
+    floats milestone, package authors blocked on text slicing (#8870).
+    User's "define the space, fill the rest with text" is the right
+    spec — wrote it up as the L2b band-split solver design note in
+    2026-12-25_layout-mode.md (measure/solve/verify passes over the
+    existing figloc rects + paragraph anchors, 2-4 compiles). Prototype
+    next session.

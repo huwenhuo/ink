@@ -112,6 +112,46 @@ from scratch:
   guards. Cursor→selector mapping + span matching unit-tested
   (`test/stylepane.test.ts`); pane UX is on the manual checklist (#21).
 
+## L2b design note — the band-split solver (2026-12-26)
+
+The user's spec, which is exactly right: *"define the space for
+figures/tables, fill the rest with text flow."* That is what TeX (obstacle-
+aware line breaking) and InDesign (interactive re-solve on drag) do
+internally; no compile-from-text engine exposes it — typst's only
+reservation shape is the full-width band, LaTeX's bottom float is also a
+band (`wrapfig` is flow-positioned, never page-cornered), and the CSS
+formatters (Prince/AH) have no shape wrap either. So L2b is a differentiator,
+not a catch-up feature.
+
+Why it's circular: lines-beside-the-figure depends on where the page ends;
+where the page ends depends on how many lines went beside the figure.
+typst offers no mid-layout hook, so the circle is broken from outside by
+iterating — all inputs we already have (ink_figloc returns exact rects;
+paragraph anchors give stable split candidates):
+
+1. **Measure pass**: compile without the figure. Locate the anchor
+   paragraph's page P and the free vertical space above P's bottom margin.
+2. **Solve pass**: pick the split word in the anchor paragraph (estimate:
+   figure height ÷ line height × narrow-column chars/line); emit
+   `#grid(columns: (1fr, W))[left: text tail, right: #v(fill) + figure]`
+   from the lua filter via a split-injection marker; compile.
+3. **Verify pass**: ink_figloc the figure rect; if it crossed the page
+   bottom or left a gap > one line, adjust the split (binary search over
+   word positions in the paragraph, 2–4 iterations ≈ 1–2 s) and recompile.
+
+Native-format expression (invariant 2): the solver's result must land back
+in text — the split lives as the figure's anchor position (already native);
+no new syntax needed unless we want `wrap: true` on the rule to opt in.
+Failure modes to design for: split must fall on a word boundary;
+hyphenation/justification change line counts between passes (constrain the
+search to word offsets, never character); a figure taller than the free
+space must defer to the next page (fall back to band semantics); any one-
+word edit invalidates the split → solver reruns on compile, so keep passes
+cheap and cache the split keyed on (paragraph text, figure height, page
+geometry). Long-term this is the first brick of owning line breaking:
+when Ink owns the line breaker, this loop disappears and the spec above
+becomes the architecture directly.
+
 ## Invariants (do not break)
 
 1. Markdown + `.style` + `.bib` are the only source of truth; every
