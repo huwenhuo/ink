@@ -70,7 +70,25 @@ manuscripts — the document world Adobe serves worst.
 
 ## Backend strategy (unchanged invariants)
 
-typst stays the default backend (deterministic PDF, fit solver,
-bundle); OOXML for Word (docx_wrap); HTML for live layout. All emit
-from the IR; md/.style/.bib remain the only source of truth; every
-capability ships as native text first.
+Layers — the HTML backend is a SIBLING at L3, not a typst replacement:
+
+```
+L1  SOURCE (truth)   md + .style + .bib               ← never changes
+L2  IR               pandoc AST + figure/anchor model
+L3  BACKENDS         typst → PDF (default, stays)
+   (swappable)       OOXML → Word (docx_wrap, shipped)
+                     HTML → live DOM + JS paginator (new)
+L4  SURFACES         source editor · preview · gestures
+```
+
+What changes is L4: the preview can show live DOM instead of a PDF
+iframe — wrap-beside and gestures need ms-measurement, which only the
+DOM gives (typst costs a subprocess compile per question). Typst keeps
+every job it has: deterministic export, fit solver, bundle, footnotes,
+corner bands. "The browser" ships nothing — it is the user's own
+Chrome. Mental model: git and its GUIs — text is the truth, renderers
+are disposable views; same source, three renderers.
+
+typst stays the default backend; OOXML for Word; HTML for live layout.
+All emit from the IR; md/.style/.bib remain the only source of truth;
+every capability ships as native text first.
