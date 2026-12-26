@@ -602,3 +602,15 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
     2026-12-25_layout-mode.md (measure/solve/verify passes over the
     existing figloc rects + paragraph anchors, 2-4 compiles). Prototype
     next session.
+  - "Own our own line breaker?" (user, effort max) — answered in
+    2026-12-26_line-breaking.md: writing one means owning shaping
+    (HarfBuzz-class), metrics, UAX#14, Knuth-Plass, hyphenation AND the
+    page breaker (line+page breaking are one problem) AND PDF font
+    embedding — i.e. rebuilding typst. The browser already owns all of
+    it and ships the exact primitive we want: shape-outside (text
+    around arbitrary shapes). Proposal: HTML/paged backend as backend
+    #2 (IR = pandoc AST, .style gets a CSS emitter, Paged.js for
+    pagination/footnotes, print-from-browser for PDF v1 — container has
+    no chromium/libnss3, checked). Solver loop becomes in-process
+    getBoundingClientRect; drag-on-preview becomes natural. typst stays
+    default backend; prototype on il4 next.

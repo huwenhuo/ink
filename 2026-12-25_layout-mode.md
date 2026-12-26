@@ -152,6 +152,11 @@ geometry). Long-term this is the first brick of owning line breaking:
 when Ink owns the line breaker, this loop disappears and the spec above
 becomes the architecture directly.
 
+> 2026-12-26 update: a cheaper route to the same spec is under
+> consideration — the browser's native line breaker (`shape-outside`)
+> as a second backend, see `2026-12-26_line-breaking.md`. If that
+> lands, this solver loop stays typst-backend-only.
+
 ## Invariants (do not break)
 
 1. Markdown + `.style` + `.bib` are the only source of truth; every
