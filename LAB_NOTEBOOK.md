@@ -614,3 +614,14 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
     no chromium/libnss3, checked). Solver loop becomes in-process
     getBoundingClientRect; drag-on-preview becomes natural. typst stays
     default backend; prototype on il4 next.
+  - "Aim high like InDesign?" — settled the vision: InDesign is the
+    teacher (interaction model), not the target (no clone, no prepress)
+    and never the tool (binary, GUI-only). The bet: their text-engine
+    moat is now free in browsers; our text-source foundation is
+    unretrofitable. Wrote 2026-12-26_indesign-ambition.md: Phase A live
+    HTML backend (to=html, CSS emitter, Paged.js, shape-outside +
+    in-page wrap solver, il4 as test doc), Phase B gestures-that-write-
+    source (Place panel pattern generalized), Phase C manuscript depth
+    (footnotes, thesis-scale pagination cliff). Will-not-chase list
+    recorded. typst stays default backend; md/.style/.bib stay the only
+    source of truth.
