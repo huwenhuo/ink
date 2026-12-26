@@ -573,7 +573,7 @@ time (relative to this doc; never edited on disk).
     this.placeBox.append(head);
     const legend = document.createElement('div');
     legend.className = 'doc-place-hint';
-    legend.textContent = '← → wrap text beside · ↖ ↗ ↙ ↘ ↑ ↓ pin to a page corner (text stops above the band)';
+    legend.textContent = '← → wrap text beside · ↖ ↗ ↙ ↘ ↑ ↓ pin to a page corner · ↙ ↘ + “wrap text” threads prose beside it';
     this.placeBox.append(legend);
     const labels: string[] = [];
     for (const m of this.editor.value.matchAll(/!\[[^\]]*\]\([^)]*\)\s*\{[^}]*#((?:fig|tab):[\w.-]+)[^}]*\}/g)) {
@@ -620,7 +620,9 @@ time (relative to this doc; never edited on disk).
             ? `${at} — text wraps beside the figure`
             : at === 'center'
               ? 'center — flows in place, no wrap'
-              : `${at} — corner band: text stops above it`;
+              : /^bottom-(left|right)$/.test(at)
+                ? `${at} — corner band; tick "wrap text" below to flow beside it`
+                : `${at} — corner band: text stops above it`;
         if (cur === at) b.classList.add('on');
         b.addEventListener('click', () => this.setFigureAt(label, at));
         grid.append(b);
@@ -663,6 +665,29 @@ time (relative to this doc; never edited on disk).
         void this.save(); // writes the md + recompiles; badges refresh via compile
       });
       item.append(sel);
+
+      // L2b: text beside a bottom-corner figure. The compile solver splits
+      // the anchor paragraph and threads its tail beside the figure; the
+      // checkbox just records `wrap: true` on the figure#label rule.
+      const wrapRow = document.createElement('label');
+      wrapRow.className = 'doc-place-wrap';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = layouts[label]?.wrap === true;
+      const cornerOk = cur === 'bottom-left' || cur === 'bottom-right';
+      cb.disabled = !cornerOk && !cb.checked;
+      cb.title = cornerOk
+        ? 'thread the anchor paragraph beside the figure (solved at compile time)'
+        : cb.checked
+          ? 'wrap kept — pick ↙ or ↘ to activate it'
+          : 'available for ↙ / ↘ corner figures';
+      cb.addEventListener('change', () => {
+        const next = upsertRule(this.stylePane.current, `figure#${label}`, 'wrap', cb.checked ? 'true' : '');
+        this.stylePane.setDraft(next);
+        void this.stylePane.save();
+      });
+      wrapRow.append(cb, new Text(' wrap text beside'));
+      item.append(wrapRow);
       this.placeBox.append(item);
     }
   }

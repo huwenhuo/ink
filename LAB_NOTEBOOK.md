@@ -634,3 +634,44 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
     C′ the HTML/DOM backend demoted to conditional — built only if B′
     proves recompile latency unbearable. Tests the latency bet before
     paying for a second layout engine.
+
+# 2026-12-26 — L2b: text threaded beside bottom-corner figures
+
+- Finished the A′ build the strategy session queued: `wrap: true` on a
+  bottom-corner `figure#label` rule now threads the anchor paragraph's
+  tail beside the figure in the PDF (the layout no compile-from-text
+  engine offers — our differentiator). Grammar (`plugins/ink-style.ts`),
+  emit (`templates/ink-figures.lua`: part1 → overlay `#place` → narrow
+  splittable `#block`), verification (`scripts/ink_figloc.py`:
+  line-level overlap veto + gap), and a compile-time solver
+  (`plugins/ink-compile.ts`) that binary-searches the split: phase 1
+  finds the first split clearing the band, phase 2 maximizes it while
+  the tail still reaches the page bottom (gap ≤ 26 pt, ≤ 60 pt as last
+  resort). Splits are derived facts — cached in
+  `.ink-build/<stem>.wrapcache.json` keyed on sha256(md+style), never
+  written into the markdown. Cold ~10 s, warm ~1 s verified over the
+  server API.
+- Solver geometry lessons (measured on l2test): overlap is not the
+  binding constraint once the figure lands below the flow — gap(s)
+  grows monotonically with the split (each word moved to part1 drops
+  part1 ~0.55 pt but shrinks the narrow tail ~1.6 pt), so phase 2
+  searches on gap, with page equality as the window bound. `#box` is
+  atomic (tail hopped pages); `#block` splits. `#box`/`#block` have no
+  `align:` arg; the outer `#align(right)` for bottom-left figures
+  cascades into the text — inner `#align(left)` pins it back.
+- `// ink-wrap-band <label>` marker: the lua filter tells the solver a
+  wrap figure's anchor can never split (absorbed by a side-wrap cell,
+  anchored to a heading) — il4 went 23 s → 2.8 s by skipping the probe
+  loop.
+- Place panel: per-figure "wrap text beside" checkbox (upsertRule
+  `wrap`, enabled for ↙/↘), legend + tooltips updated.
+- Gate: tsc + 175 vitest + build green. Deployed on 5174.
+- il4 findings (kept as-is, side-wrap — demo reverted cleanly):
+  fig:survival's anchor paragraph lives inside fig:nsclc's side-wrap
+  cell, so wrap can never thread there; and moving it out exposed an
+  L2 band hazard — `float: true` reserves only for content flowing
+  after the figure, so a mid-page corner figure collides with
+  preceding text. Both recorded in `2026-12-25_layout-mode.md`; a
+  band-verify/fallback pass is the identified fix.
+- Next: B′ overlay gestures; browser checklist #21–25; band-collision
+  fallback.

@@ -157,6 +157,38 @@ becomes the architecture directly.
 > as a second backend, see `2026-12-26_line-breaking.md`. If that
 > lands, this solver loop stays typst-backend-only.
 
+> 2026-12-26 SHIPPED (L2b, typst backend). `figure#label { at:
+> bottom-left|right; wrap: true }` + a "wrap text" tick in the Place
+> panel. Mechanics: `INK_FIG_WRAP=label=wordIndex=0` env → the lua
+> filter splits the anchor paragraph at that word — part 1 flows full
+> width, `#place(corner)` (no float) overlays the figure on the page
+> where part 1 ends, and the tail flows in a `#block` (splittable, not
+> `#box`) beside the figure. The compile solver (`plugins/ink-compile.ts`)
+> finds the split: measurement pass → phase 1 binary-searches the first
+> split where `ink_figloc.py`'s line-level overlap check clears the band
+> → phase 2 maximizes the split while the tail still reaches the page
+> bottom (gap ≤ 26 pt, accepted up to 60 pt when nothing better exists).
+> ~7–9 probes ≈ 10 s cold; splits are DERIVED facts cached in
+> `.ink-build/<stem>.wrapcache.json` keyed on sha256(md+style) — never
+> written into the markdown (verified: warm compile 0.9 s). The filter
+> emits `// ink-wrap-band <label>` when a wrap figure's anchor can't be
+> split (absorbed by a side-wrap cell, anchored to a heading) so the
+> solver skips the probe loop (il4: 23 s → 2.8 s).
+>
+> Known limits (measured, not hypothetical): (1) a side-wrap figure
+> (`at: left|right`) absorbs every block up to the next figure/heading
+> into its grid cell — a wrap figure anchored there can never thread
+> (this is why fig:survival in il4 stays side-wrap: its anchor lives in
+> fig:nsclc's cell). (2) Corner BANDS (`float: true`) only reserve space
+> for content flowing AFTER the figure's flow position — when the flow
+> position is already inside the band's page region, preceding text
+> collides with the figure (seen moving a mid-page figure to
+> `bottom-right`; typst does not defer for preceding collisions). A
+> solver pass that verifies band figures and falls back is the fix.
+> (3) The tail starts wherever part 1 ends, so a short anchor paragraph
+> leaves an empty strip above the figure's top edge — gap-bound
+> geometry, honest fallback is the band.
+
 ## Invariants (do not break)
 
 1. Markdown + `.style` + `.bib` are the only source of truth; every

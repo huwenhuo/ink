@@ -98,6 +98,22 @@ describe('parseStyle', () => {
     expect(bad.errors[0]).toContain('top-left');
   });
 
+  it('wrap: true opts a figure#label into text-beside-corner (L2b)', () => {
+    const r = parseStyle('figure#fig:survival { at: bottom-right; wrap: true }');
+    expect(r.ok).toBe(true);
+    expect(r.objectLayouts['fig:survival']).toEqual({ at: 'bottom-right', wrap: true });
+    expect(parseStyle('figure#a { wrap: false }').objectLayouts.a.wrap).toBe(false);
+  });
+
+  it('wrap needs a label and a boolean', () => {
+    const bare = parseStyle('figure { wrap: true }');
+    expect(bare.ok).toBe(false);
+    expect(bare.errors[0]).toContain('figure#label');
+    const bad = parseStyle('figure#a { wrap: yes }');
+    expect(bad.ok).toBe(false);
+    expect(bad.errors[0]).toContain('true or false');
+  });
+
   it('reports rule spans covering selector through closing brace', () => {
     const src = 'text { size: 10pt }\nfigure#fig:x { at: left }';
     const r = parseStyle(src);

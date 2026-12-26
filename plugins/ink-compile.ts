@@ -13,6 +13,7 @@
  */
 
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -20,6 +21,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { expandIncludes } from './ink-include';
 import { parseStyle } from './ink-style';
+import type { StyleResult } from './ink-style';
 
 const run = promisify(execFile);
 
@@ -143,6 +145,8 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     // next to the doc): typst rules go into the head below, figure defaults
     // into the lua filter's env (inline braces still win over both)
     let styleHead = '';
+    let styleSrc = '';
+    let objectLayouts: StyleResult['objectLayouts'] = {};
     const figEnv: Record<string, string> = {};
     const sheet = frontmatterValue(mdText, 'stylesheet');
     if (sheet) {
@@ -152,17 +156,19 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       }
       let st;
       try {
-        st = parseStyle(await readFile(sheetPath, 'utf8'));
+        styleSrc = await readFile(sheetPath, 'utf8');
+        st = parseStyle(styleSrc);
       } catch {
         return { ok: false, errors: `stylesheet "${sheet}": not found next to the document` };
       }
       if (!st.ok) return { ok: false, errors: st.errors.join('\n') };
       styleHead = st.typst;
+      objectLayouts = st.objectLayouts;
       if (st.figureDefaults.width) figEnv.INK_FIG_WIDTH = st.figureDefaults.width;
       if (st.figureDefaults.placement) figEnv.INK_FIG_PLACEMENT = st.figureDefaults.placement;
-      // L1 layout mode: figure#label rules, `label=at=width;…` (lua-friendly)
+      // L1 layout mode: figure#label rules, `label=at=width[=wrap];…` (lua-friendly)
       const layout = Object.entries(st.objectLayouts)
-        .map(([label, l]) => `${label}=${l.at ?? ''}=${l.width ?? ''}`)
+        .map(([label, l]) => `${label}=${l.at ?? ''}=${l.width ?? ''}${l.wrap ? '=w' : ''}`)
         .join(';');
       if (layout) figEnv.INK_FIG_LAYOUT = layout;
     }
@@ -212,52 +218,196 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
     await mkdir(buildDir, { recursive: true });
     const manifest = join(buildDir, `${stem}.figmanifest`);
     figEnv.INK_FIG_MANIFEST = manifest;
-    try {
-      await run(pandocBin(), pandocArgs, { cwd: docDir, timeout: TIMEOUT_MS, env: { ...process.env, ...figEnv } });
-    } catch (e) {
-      return { ok: false, errors: execErr(e) };
-    }
-
-    // 2. prepend the style prelude + fit-solver overrides (set rules apply
-    //    to everything after them; the prelude's #show rules still win)
-    let typ = await readFile(tmpTyp, 'utf8');
-    let head = '';
-    // placement=left/right figures call #ink-wrap (vendored wrap-it) —
-    // inline its definitions ahead of the body (same pattern as the prelude)
-    if (/#ink-wrap\(/.test(typ)) {
-      const wrapDefs = join(tdir, 'ink-wrap.typ');
-      if (existsSync(wrapDefs)) head += (await readFile(wrapDefs, 'utf8')) + '\n';
-    }
-    const style = frontmatterStyle(mdText);
-    if (style) {
-      const prelude = join(tdir, 'styles', `${style}.typ`);
-      if (existsSync(prelude)) head += (await readFile(prelude, 'utf8')) + '\n';
-      // @fig:x references render as "Figure 1" (typst supplement)
-      head += '#set figure(supplement: [Figure])\n';
-    }
-    // typst refuses @sec refs on unnumbered headings; opt in to numbering
-    // only when the document actually references a section
-    if (/#sec:[\w.-]+/.test(mdText)) head += '#set heading(numbering: "1.1 ")\n';
-    const margins = frontmatterValue(mdText, 'margins');
-    if (margins) head += `#set page(margin: ${margins})\n`;
-    const fontPt = frontmatterValue(mdText, 'font-size');
-    if (fontPt) head += `#set text(size: ${fontPt})\n`;
-    // stylesheet rules last: they win over the preset and the frontmatter
-    // margin/font-size shorthands (later set/show rules take precedence)
-    head += styleHead;
-    if (head) typ = head + '\n' + typ;
-    await writeFile(tmpTyp, typ, 'utf8');
-
-    // 3. typst -> pdf; --root must cover figure paths that climb above docDir
     const outPdf = join(buildDir, `${stem}.pdf`);
-    try {
-      await run(
-        typstBin(),
-        ['compile', tmpTyp, outPdf, '--root', compileRoot(docDir), '--font-path', join(process.cwd(), 'public', 'fonts')],
-        { timeout: TIMEOUT_MS },
+
+    // one full pandoc→typst pass with the given filter env; null = ok.
+    // The L2b wrap solver runs this repeatedly with different split states.
+    const pass = async (env: Record<string, string>): Promise<CompileResult | null> => {
+      try {
+        await run(pandocBin(), pandocArgs, { cwd: docDir, timeout: TIMEOUT_MS, env: { ...process.env, ...env } });
+      } catch (e) {
+        return { ok: false, errors: execErr(e) };
+      }
+      // prepend the style prelude + fit-solver overrides (set rules apply
+      // to everything after them; the prelude's #show rules still win)
+      let typ = await readFile(tmpTyp, 'utf8');
+      let head = '';
+      // placement=left/right figures call #ink-wrap (vendored wrap-it) —
+      // inline its definitions ahead of the body (same pattern as the prelude)
+      if (/#ink-wrap\(/.test(typ)) {
+        const wrapDefs = join(tdir, 'ink-wrap.typ');
+        if (existsSync(wrapDefs)) head += (await readFile(wrapDefs, 'utf8')) + '\n';
+      }
+      const style = frontmatterStyle(mdText);
+      if (style) {
+        const prelude = join(tdir, 'styles', `${style}.typ`);
+        if (existsSync(prelude)) head += (await readFile(prelude, 'utf8')) + '\n';
+        // @fig:x references render as "Figure 1" (typst supplement)
+        head += '#set figure(supplement: [Figure])\n';
+      }
+      // typst refuses @sec refs on unnumbered headings; opt in to numbering
+      // only when the document actually references a section
+      if (/#sec:[\w.-]+/.test(mdText)) head += '#set heading(numbering: "1.1 ")\n';
+      const margins = frontmatterValue(mdText, 'margins');
+      if (margins) head += `#set page(margin: ${margins})\n`;
+      const fontPt = frontmatterValue(mdText, 'font-size');
+      if (fontPt) head += `#set text(size: ${fontPt})\n`;
+      // stylesheet rules last: they win over the preset and the frontmatter
+      // margin/font-size shorthands (later set/show rules take precedence)
+      head += styleHead;
+      if (head) typ = head + '\n' + typ;
+      await writeFile(tmpTyp, typ, 'utf8');
+      // typst -> pdf; --root must cover figure paths that climb above docDir
+      try {
+        await run(
+          typstBin(),
+          ['compile', tmpTyp, outPdf, '--root', compileRoot(docDir), '--font-path', join(process.cwd(), 'public', 'fonts')],
+          { timeout: TIMEOUT_MS },
+        );
+      } catch (e) {
+        return { ok: false, errors: execErr(e) };
+      }
+      return null;
+    };
+
+    type Placement = FigurePlacement & { overlap?: boolean; gap?: number };
+    // where did the labeled figures land? `wrap=label` asks for that
+    // figure's solver signals (overlap / gap) instead of the plain list
+    const locate = async (wrapLabel?: string): Promise<Placement | Placement[]> => {
+      const { stdout } = await run(
+        pythonBin(),
+        ['-I', join(process.cwd(), 'scripts', 'ink_figloc.py'), outPdf, manifest, ...(wrapLabel ? [`wrap=${wrapLabel}`] : [])],
+        { timeout: 20_000 },
       );
-    } catch (e) {
-      return { ok: false, errors: execErr(e) };
+      return JSON.parse(stdout) as Placement | Placement[];
+    };
+    const listFigures = async (): Promise<FigurePlacement[] | undefined> => {
+      try {
+        return (await locate()) as FigurePlacement[];
+      } catch {
+        return undefined; // placement reporting is extra; never fails a compile
+      }
+    };
+
+    // ---- L2b: `wrap: true` on a bottom corner → text beside the figure.
+    // The band pass measures each figure's height; a binary search over the
+    // anchor paragraph's split word finds the largest split whose narrow
+    // tail still reaches the page bottom (overlap = unsafe, monotone in the
+    // split). Split points are DERIVED facts: cached in .ink-build, never
+    // written into the markdown.
+    // a wrap tail is "good" when it ends within ~2 lines of the figure's
+    // bottom; the solver maximizes part1 under that bound. Accept a shorter
+    // tail up to GAP_MAX anyway when nothing better exists — a few empty
+    // lines beside the figure still beat the reserved band's full blank.
+    const GAP_OK = 26;
+    const GAP_MAX = 60;
+    const wrapLabels = Object.entries(objectLayouts)
+      .filter(([, l]) => l.wrap && /^bottom-(left|right)$/.test(l.at ?? ''))
+      .map(([label]) => label);
+    const wrapVal = (state: Record<string, number>) =>
+      Object.entries(state)
+        .map(([l, s]) => `${l}=${s}=0`)
+        .join(';');
+    const cachePath = join(buildDir, `${stem}.wrapcache.json`);
+    const cacheKey = createHash('sha256').update(`${mdText} ${styleSrc}`).digest('hex').slice(0, 16);
+    let wrapState: Record<string, number> = {};
+    try {
+      const c = JSON.parse(await readFile(cachePath, 'utf8')) as { key: string; wraps: Record<string, number> };
+      if (c.key === cacheKey) wrapState = c.wraps ?? {};
+    } catch {
+      /* no cache: cold solve */
+    }
+
+    const firstEnv = { ...figEnv };
+    if (wrapLabels.length && Object.keys(wrapState).length) firstEnv.INK_FIG_WRAP = wrapVal(wrapState);
+    let err = await pass(firstEnv);
+    if (err) return err;
+    let figures = await listFigures();
+
+    if (wrapLabels.length) {
+      let done = Object.keys(wrapState).length > 0;
+      if (done) {
+        // warm path: verify the cached splits (no compiles); any overlap
+        // or a fat gap falls through to a cold re-solve
+        try {
+          for (const label of wrapLabels) {
+            const v = (await locate(label)) as Placement;
+            if (v.overlap || (v.gap ?? 1e9) > GAP_MAX) throw new Error('stale');
+          }
+        } catch {
+          done = false;
+        }
+      }
+      if (!done) {
+        wrapState = {};
+        // measurement pass: wrap state for every label (split 0) so the
+        // filter reports `ink-wrap-band <label>` for figures whose anchor
+        // can never be split (absorbed by a side-wrap cell, anchored to a
+        // heading…) — those skip the probe loop entirely
+        const probeAll: Record<string, number> = {};
+        for (const l of wrapLabels) probeAll[l] = 0;
+        err = await pass({ ...figEnv, INK_FIG_WRAP: wrapVal(probeAll) });
+        if (err) return err;
+        figures = await listFigures();
+        const typSrc = await readFile(tmpTyp, 'utf8');
+        for (const label of wrapLabels) {
+          if (typSrc.includes(`ink-wrap-band ${label}`)) continue;
+          const band = figures?.find((f) => f.label === label);
+          const words = anchorWords(mdText, label);
+          if (!band || words < 8) continue; // nothing meaningful to wrap beside
+          const probe = async (s: number): Promise<Placement> => {
+            const e = await pass({ ...figEnv, INK_FIG_WRAP: wrapVal({ ...wrapState, [label]: s }) });
+            if (e) throw new Error(e.errors);
+            return (await locate(label)) as Placement;
+          };
+          try {
+            // The figure overlays the bottom band of the page where part1
+            // ends. While part1 (or the content before the paragraph) still
+            // reaches into that band, its lines sit under the figure →
+            // overlap. Phase 1: binary-search the first split whose landing
+            // is clean.
+            let lo = 0;
+            let hi = words + 1;
+            for (let it = 0; it < 7 && hi - lo > 1; it++) {
+              const mid = (lo + hi) >> 1;
+              if ((await probe(mid)).overlap) lo = mid;
+              else hi = mid;
+            }
+            const s1 = hi;
+            // Grow the split: each word moved into part1 drops part1's end
+            // ~0.55pt lower but shrinks the narrow tail ~1.6pt, so the tail
+            // bottom RISES and gap(s) grows monotonically. Maximize s while
+            // the tail still reaches the page bottom (gap <= GAP_OK) and the
+            // figure stays clean on s1's page — that packs part1 full-width
+            // down to the band top instead of leaving a blank strip beside
+            // the figure's upper edge.
+            const page1 = (await probe(s1)).page;
+            lo = s1;
+            hi = words + 1;
+            for (let it = 0; it < 7 && hi - lo > 1; it++) {
+              const mid = (lo + hi) >> 1;
+              const v = await probe(mid);
+              if (v.overlap || v.page !== page1 || (v.gap ?? 1e9) > GAP_OK) hi = mid;
+              else lo = mid;
+            }
+            for (const s of [lo, s1]) {
+              const v = await probe(s);
+              if (!v.overlap && (v.gap ?? 1e9) <= (s === s1 ? GAP_MAX : GAP_OK)) {
+                wrapState[label] = s;
+                break;
+              }
+            }
+          } catch {
+            /* solver failed (bad split, probe error): keep the safe band */
+          }
+        }
+        if (Object.keys(wrapState).length) {
+          err = await pass({ ...figEnv, INK_FIG_WRAP: wrapVal(wrapState) });
+          if (err) return err;
+          figures = await listFigures();
+          await writeFile(cachePath, JSON.stringify({ key: cacheKey, wraps: wrapState })).catch(() => {});
+        }
+      }
     }
 
     if (final) {
@@ -267,24 +417,25 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       await copyFile(outPdf, join(outDir, `${stem}.pdf`));
     }
 
-    // best-effort: where did the labeled figures actually land?
-    let figures: FigurePlacement[] | undefined;
-    try {
-      const { stdout } = await run(
-        pythonBin(),
-        ['-I', join(process.cwd(), 'scripts', 'ink_figloc.py'), outPdf, manifest],
-        { timeout: 20_000 },
-      );
-      figures = JSON.parse(stdout) as FigurePlacement[];
-    } catch {
-      /* placement reporting is extra; never fails a compile */
-    }
-
     return { ok: true, pages: await pageCount(outPdf), out: outPdf, figures };
   } finally {
     await rm(tmpMd, { force: true }).catch(() => {});
     await rm(tmpTyp, { force: true }).catch(() => {});
   }
+}
+
+/** Words in the paragraph a figure is anchored to (the blank-line block
+ *  directly above its line) — the wrap solver's binary-search bound. */
+function anchorWords(md: string, label: string): number {
+  const lines = md.split('\n');
+  const fi = lines.findIndex((l) => l.includes('![') && l.includes(`#${label}`));
+  if (fi < 0) return 0;
+  let j = fi - 1;
+  while (j >= 0 && !lines[j].trim()) j--;
+  if (j < 0 || /^\s*!\[/.test(lines[j])) return 0; // anchored to a figure/heading: no paragraph
+  let start = j;
+  while (start > 0 && lines[start - 1].trim()) start--;
+  return lines.slice(start, j + 1).join(' ').split(/\S+/).filter(Boolean).length;
 }
 
 /** Nearest allowed root containing docDir, so ../figure/ stays inside --root. */

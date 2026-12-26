@@ -580,3 +580,9 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   width: 100%; margin-top: 5px; background: #23262a; color: #a8adb5;
   border: 1px solid #464b53; border-radius: 4px; font-size: 11px; padding: 2px 4px;
 }
+.doc-place-wrap {
+  display: flex; align-items: center; gap: 5px; margin-top: 5px;
+  color: #a8adb5; font-size: 11px; cursor: pointer;
+}
+.doc-place-wrap input[type="checkbox"] { accent-color: #d97c34; margin: 0; }
+.doc-place-wrap:has(input:disabled) { color: #6b7078; cursor: default; }

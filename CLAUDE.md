@@ -88,8 +88,15 @@ width: 35% }` in .style; PDF corners via `#place(corner, float: true)`
 (typst reserves the band — single pass, no solver; sides stay ink-wrap
 grid), docx page-relative Word anchors (exact, wrapSquare); L3 Place
 panel (3×3 slot grid → upsertRule rewrites the .style → save+recompile);
-L4 style pane with rule glow. Deferred: L2b true threading (text beside
-corner figures — band-grid split solver), drag-on-preview. Next:
+L4 style pane with rule glow. L2b shipped: `wrap: true` on a
+bottom-corner figure#label (+ Place-panel tick) — compile solver
+binary-searches the anchor-paragraph split, lua emits part1 + overlay
+`#place` + narrow `#block` tail, `ink_figloc.py` verifies overlap/gap;
+splits cached in `.ink-build/*.wrapcache.json`, never in the md
+(~10 s cold, ~1 s warm; `// ink-wrap-band` marker skips impossible
+probes). Known limits in `2026-12-25_layout-mode.md` (side-wrap cells
+absorb anchors; bands don't reflow preceding text). Deferred:
+drag-on-preview. Next:
 browser-test doc mode (checklist #21–23), node-insert/delete + snapping,
 M4 images, M5 export + publish, M6 refs service.
 See the milestone list in `2026-12-23_design.md`.

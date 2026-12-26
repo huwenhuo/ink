@@ -31,7 +31,7 @@ export interface StyleResult {
   typst: string;
   figureDefaults: { width?: string; placement?: string };
   /** L1 layout mode: per-figure placement keyed by label (case kept) */
-  objectLayouts: Record<string, { at?: string; width?: string }>;
+  objectLayouts: Record<string, { at?: string; width?: string; wrap?: boolean }>;
   /** source spans per block, for editor highlighting */
   rules: StyleRule[];
   errors: string[];
@@ -71,7 +71,7 @@ export function parseStyle(src: string): StyleResult {
   const sets: string[] = [];
   const shows: string[] = [];
   const figureDefaults: { width?: string; placement?: string } = {};
-  const objectLayouts: Record<string, { at?: string; width?: string }> = {};
+  const objectLayouts: Record<string, { at?: string; width?: string; wrap?: boolean }> = {};
   const rules: StyleRule[] = [];
   const clean = stripComments(src);
 
@@ -113,7 +113,7 @@ export function parseStyle(src: string): StyleResult {
 
       if (base === 'figure') {
         // figure#label blocks target one figure; bare figure sets defaults
-        const target: { at?: string; width?: string; placement?: string } = objLabel
+        const target: { at?: string; width?: string; placement?: string; wrap?: boolean } = objLabel
           ? (objectLayouts[objLabel] ??= {})
           : figureDefaults;
         if (key === 'width') {
@@ -125,7 +125,14 @@ export function parseStyle(src: string): StyleResult {
             else target.at = value;
           } else if (!/^(left|right|none)$/.test(value)) bad('want left, right or none');
           else if (value !== 'none') figureDefaults.placement = value;
-        } else bad('figure takes width and placement only');
+        } else if (key === 'wrap') {
+          // L2b: text beside a corner figure (solver in ink-compile); only
+          // a per-figure rule can opt in — a document-wide default would
+          // make every corner figure depend on the multi-pass solver
+          if (!objLabel) bad('wrap needs a figure#label selector');
+          else if (!/^(true|false)$/.test(value)) bad('want true or false');
+          else target.wrap = value === 'true';
+        } else bad('figure takes width, placement/at, and (figure#label) wrap');
         continue;
       }
 

@@ -16,9 +16,9 @@ local defW = os.getenv('INK_FIG_WIDTH')
 local defPl = os.getenv('INK_FIG_PLACEMENT')
 
 -- L1/L2 layout mode: per-figure rules from the stylesheet's `figure#label`
--- blocks, serialized by ink-compile as `label=at=width;…`. A corner `at`
--- (top/bottom + optional side) becomes #place(<align>, float: true) — the
--- float flag makes typst RESERVE the figure's band in the flow, so prose
+-- blocks, serialized by ink-compile as `label=at=width=wrap;…`. A corner
+-- `at` (top/bottom + optional side) becomes #place(<align>, float: true) —
+-- the float flag makes typst RESERVE the figure's band in the flow, so prose
 -- stops above it (and the figure defers to the next page when the band
 -- would collide: LaTeX-style, no overlap, single pass). A side `at`
 -- (left/right) stays the L0 ink-wrap grid (text flows beside it).
@@ -26,8 +26,30 @@ local layouts = {}
 local raw = os.getenv('INK_FIG_LAYOUT')
 if raw then
   for spec in raw:gmatch('[^;]+') do
-    local label, at, w = spec:match('^([^=]+)=([^=]*)=(.*)$')
-    if label then layouts[label] = { at = #at > 0 and at or nil, width = #w > 0 and w or nil } end
+    local label, at, w, wr = spec:match('^([^=]*)=([^=]*)=([^=]*)=?(.*)$')
+    if label then
+      layouts[label] = {
+        at = #at > 0 and at or nil,
+        width = #w > 0 and w or nil,
+        wrap = wr == 'w',
+      }
+    end
+  end
+end
+
+-- L2b wrap solver state (INK_FIG_WRAP): `label=wordIndex=heightPt;…`, set
+-- by ink-compile's multi-pass solver AFTER it measured the figure's height
+-- from a band pass. With state for a label: the anchor paragraph is split
+-- at wordIndex — its tail flows in a narrow box on the figure's free side
+-- while #place (WITHOUT float, so no band is reserved) overlays the figure
+-- in the corner. Without state: a wrap figure still renders as the safe
+-- reserved band (that pass is how the solver measures the height).
+local wraps = {}
+local wraw = os.getenv('INK_FIG_WRAP')
+if wraw then
+  for spec in wraw:gmatch('[^;]+') do
+    local label, s, h = spec:match('^([^=]*)=([^=]*)=([^;]+)$')
+    if label then wraps[label] = { s = tonumber(s), h = tonumber(h) } end
   end
 end
 
@@ -74,6 +96,31 @@ end
 
 local function esc(s)
   return (s:gsub('([#@\\])', '\\%1'))
+end
+
+-- Split a paragraph's inlines after word #s (Str nodes are words; the
+-- split point snaps before the (s+1)-th word so both halves stay valid
+-- markup). Returns part1, part2, total words.
+local function splitInlines(inl, s)
+  local p1, p2, n = {}, {}, 0
+  local i = 1
+  while i <= #inl do
+    local x = inl[i]
+    if x.t == 'Str' and n + 1 > s then break end
+    if x.t == 'Str' then n = n + 1 end
+    p1[#p1 + 1] = x
+    i = i + 1
+  end
+  while i <= #inl do
+    local x = inl[i]
+    if #p2 == 0 and (x.t == 'Space' or x.t == 'SoftBreak') then
+      i = i + 1
+    else
+      p2[#p2 + 1] = x
+      i = i + 1
+    end
+  end
+  return p1, p2, n
 end
 
 -- emitted INSIDE the #grid(...) call. A markup cell ([ ... ]) so the label
@@ -155,9 +202,55 @@ function Pandoc(doc)
       -- column), so place(bottom+right) would center the image instead of
       -- hugging the corner: shrink the whole box to the figure width first
       local label = (id and id ~= '') and ('<' .. id .. '>') or ''
-      out[#out + 1] = pandoc.RawBlock('typst',
-        string.format('#place(%s, float: true)[\n#box(width: %s)[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]\n]',
-          corner, w, img.src, esc(cap), label))
+      -- L2b: wrap: true on a BOTTOM corner, with solver state for this
+      -- label → split the anchor paragraph and overlay (float:false) the
+      -- figure beside its tail. Any other state renders the safe reserved
+      -- band — including the solver's own height-measurement pass.
+      local ws = id and lay and lay.wrap
+        and corner:find('bottom') and (corner:find('left') or corner:find('right'))
+        and wraps[id] or nil
+      local anchor = ws and blocks[i - 1]
+      if ws and (not anchor or (anchor.t ~= 'Para' and anchor.t ~= 'Plain') or out[#out] ~= anchor) then
+        ws = nil -- nothing to split beside: keep the band
+        -- tell the solver (it passes wrap state for every wrap label when
+        -- measuring): probing splits for this figure can never help
+        out[#out + 1] = pandoc.RawBlock('typst', '-- ink-wrap-band ' .. id)
+      end
+      if ws then
+        -- order matters: part1, then the OVERLAY (its "current page" is
+        -- where part1 ends — before any tail overflow moves to the next
+        -- page), then the auto-height narrow box. Auto height so the tail
+        -- can split across pages; the solver's job is the largest split
+        -- whose tail still reaches the page bottom (else the blocks after
+        -- it flow into the figure — ink_figloc's overlap check catches it).
+        out[#out] = nil
+        local p1, p2 = splitInlines(anchor.content, ws.s)
+        if #p1 > 0 then out[#out + 1] = pandoc.Para(p1) end
+        out[#out + 1] = pandoc.RawBlock('typst',
+          string.format('#place(%s)[\n#box(width: %s)[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]\n]',
+            corner, w, img.src, esc(cap), label))
+        if #p2 > 0 then
+          local text = pandoc.write(pandoc.Pandoc(pandoc.Para(p2)), 'typst')
+          -- #block, not #box: a box is atomic and would hop the whole tail
+          -- to the next page; a block splits across pages and fills the band
+          -- no first-line indent: the tail continues part1's sentence
+          -- inner align(left): the outer align(right) (which slides the
+          -- column to the figure's free side) would otherwise right-align
+          -- every text line in it
+          local narrow = string.format(
+            '#block(width: 100%% - %s - 12pt)[\n#align(left)[\n%s\n]\n]', w, text)
+          -- a bottom-LEFT figure leaves the narrow column on the right:
+          -- slide the whole box to the right margin (beside the figure)
+          if corner:find('left') then
+            narrow = '#align(right)[\n' .. narrow .. '\n]'
+          end
+          out[#out + 1] = pandoc.RawBlock('typst', narrow)
+        end
+      else
+        out[#out + 1] = pandoc.RawBlock('typst',
+          string.format('#place(%s, float: true)[\n#box(width: %s)[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]\n]',
+              corner, w, img.src, esc(cap), label))
+      end
       i = i + 1
     else
       local cell = {}

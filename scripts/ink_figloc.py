@@ -8,8 +8,17 @@ that sits directly under an image (a body-text reference like "see Figure 1"
 has no colon and no adjacent image, so it cannot match) and report the
 image's page + rect.
 
-Usage: python -I ink_figloc.py <pdf> <manifest.json>
+Usage: python -I ink_figloc.py <pdf> <manifest.json> [wrap=<label>]
 Prints JSON: [{"label","page","x","y","w","h"}] (page is 1-based).
+
+With wrap=<label>, also print (instead of the list) one object adding the
+L2b solver's verification signals for that figure:
+  overlap — any text block (other than the figure's own caption) inside
+            the figure's box: the narrow tail ended too high and later
+            full-width text flowed into the figure
+  gap     — pt between the figure's bottom and the bottom of the lowest
+            text block in the narrow column beside it (positive = empty
+            band beside the figure; ~0 = the tail filled the band)
 """
 
 import json
@@ -21,6 +30,10 @@ import pymupdf
 def main() -> None:
     doc = pymupdf.open(sys.argv[1])
     entries = json.load(open(sys.argv[2]))
+    want_wrap = None
+    for a in sys.argv[3:]:
+        if a.startswith("wrap="):
+            want_wrap = a[5:]
     out = []
     for e in entries:
         if not e.get("label"):
@@ -30,6 +43,7 @@ def main() -> None:
         for i, pg in enumerate(doc):
             imgs = [pymupdf.Rect(im["bbox"]) for im in pg.get_image_info()]
             hit = None
+            cap_rect = None
             for b in pg.get_text("blocks"):
                 t = " ".join(b[4].split())
                 if not t.startswith(want) or (cap and cap not in t):
@@ -41,20 +55,60 @@ def main() -> None:
                     if d < bestd:
                         best, bestd = r, d
                 if best is not None and bestd < 60:
-                    hit = best
+                    hit, cap_rect = best, br
                     break
             if hit:
-                out.append(
-                    {
-                        "label": e["label"],
-                        "page": i + 1,
-                        "x": round(hit.x0),
-                        "y": round(hit.y0),
-                        "w": round(hit.width),
-                        "h": round(hit.height),
-                    }
-                )
+                rec = {
+                    "label": e["label"],
+                    "page": i + 1,
+                    "x": round(hit.x0),
+                    "y": round(hit.y0),
+                    "w": round(hit.width),
+                    "h": round(hit.height),
+                }
+                if want_wrap == e["label"]:
+                    fig_box = hit | cap_rect if cap_rect else hit
+                    fig_box = pymupdf.Rect(
+                        fig_box.x0 + 1, fig_box.y0 + 1, fig_box.x1 - 1, fig_box.y1 - 1
+                    )
+                    # LINE rects, not blocks: PyMuPDF happily merges the
+                    # caption with the adjacent narrow column into one
+                    # block, and that merged block always "overlaps" the
+                    # figure — lines never span the gutter
+                    # caption lines: start with "Figure N:" or sit below the
+                    # image within its x span (multi-line captions)
+                    def is_caption(r: pymupdf.Rect, text: str) -> bool:
+                        if text.startswith(want):
+                            return True
+                        return r.y0 >= hit.y1 - 2 and r.x0 >= hit.x0 - 6 and r.x1 <= hit.x1 + 6
+
+                    lines = []
+                    for blk in pg.get_text("dict")["blocks"]:
+                        for ln in blk.get("lines", []):
+                            text = "".join(s["text"] for s in ln["spans"]).strip()
+                            r = pymupdf.Rect(ln["bbox"])
+                            if is_caption(r, text):
+                                continue
+                            lines.append((r, text))
+                    overlap = any(r.intersects(fig_box) for r, _ in lines)
+                    # the narrow column: lines confined to the figure's free
+                    # side (full-width lines span the figure's edge and are
+                    # excluded), reaching into the band vertically
+                    if fig_box.x0 > pg.rect.width / 2:  # figure right
+                        narrow = [r for r, _ in lines if r.x1 <= fig_box.x0 + 6 and r.y1 >= fig_box.y0 - 6]
+                    else:  # figure left
+                        narrow = [r for r, _ in lines if r.x0 >= fig_box.x1 - 6 and r.y1 >= fig_box.y0 - 6]
+                    gap = fig_box.y1 - max((r.y1 for r in narrow), default=fig_box.y0)
+                    rec["overlap"] = overlap
+                    rec["gap"] = round(gap, 1)
+                    print(json.dumps(rec))
+                    return
+                out.append(rec)
                 break
+    if want_wrap:
+        # wrap target never landed: report as overlap so the solver backs off
+        print(json.dumps({"label": want_wrap, "page": 0, "overlap": True, "gap": 0}))
+        return
     print(json.dumps(out))
 
 
