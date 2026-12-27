@@ -4,6 +4,7 @@ dist/
 .ipynb_checkpoints/
 .ink-server.pid
 .ink-server.log
+.ink-build/
 
 # private demo project — never publish (manuscripts, library, figures)
 inkwell/
