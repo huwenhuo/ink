@@ -31,9 +31,9 @@
         <button id="btn-doc" type="button" data-modes="svg empty doc refs" title="New markdown document (Nature-style, live PDF preview)">¶</button>
         <button id="btn-refs" type="button" data-modes="svg empty doc refs" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
         <!-- unified switcher: the open figure (App.renderSvgTab) + open markdown
-             docs (DocModule.renderTabs); shown in both svg and doc modes -->
-        <span id="svg-tab" class="doc-tabs" data-modes="svg doc"></span>
-        <span id="doc-tabs" class="doc-tabs" data-modes="svg doc"></span>
+             docs (DocModule.renderTabs); persistent across all editing modes -->
+        <span id="svg-tab" class="doc-tabs" data-modes="svg doc refs style"></span>
+        <span id="doc-tabs" class="doc-tabs" data-modes="svg doc refs style"></span>
         <span class="sep" data-modes="svg"></span>
         <button id="btn-zoom-out" type="button" data-modes="svg" title="Zoom out (-)">−</button>
         <span id="zoom-label" data-modes="svg">100%</span>

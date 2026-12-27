@@ -165,7 +165,18 @@ export class App {
       status: (t) => this.setStatus(t),
       onActiveChanged: (active) => {
         document.getElementById('app')?.classList.toggle('doc-mode', active);
-        if (!active) this.setVimMode(null);
+        if (active) {
+          // tabs are clickable from every mode: entering a doc leaves refs
+          // (buffer stays in memory) and the standalone style editor
+          // (saved best-effort — same auto-save as the Place panel)
+          if (this.refs.active) this.refs.exit();
+          if (!this.styleWrap.hidden) {
+            void this.styleView.save().catch(() => {});
+            this.styleWrap.hidden = true;
+          }
+        } else {
+          this.setVimMode(null);
+        }
         this.applyMode();
       },
       onMode: (m) => this.setVimMode(m),
@@ -457,10 +468,11 @@ export class App {
     host.append(el);
   }
 
-  /** svg tab click: leave doc mode back to the figure (docs stay open). */
+  /** svg tab click: leave doc/refs mode back to the figure (others stay open). */
   private backToSvg(): void {
     if (this.computeMode() === 'svg') return;
     if (this.docs.active) this.docs.exit();
+    if (this.refs.active) this.refs.exit();
     this.applyMode();
     this.overlay.drawSelection(this.selection, this.stage);
     this.setStatus(this.link ? this.link.label : this.doc.fileName);
