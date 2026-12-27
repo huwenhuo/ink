@@ -46,11 +46,13 @@ export class PagePreview {
   }
 
   private paras: ParaData[] = [];
+  private rectByPara = new Map<number, HTMLElement>();
 
   /** Rebuild from a compile response; token busts stale PNG caches. */
   setData(pageImgs: PageImgData[] | undefined, paras: ParaData[] | undefined, token: number): void {
     this.element.replaceChildren();
     this.has = false;
+    this.rectByPara.clear();
     if (!pageImgs?.length) return;
     this.paras = paras ?? [];
     const byPage = new Map<number, HTMLDivElement>();
@@ -84,9 +86,26 @@ export class PagePreview {
             ? `figure — click to open ${p.src.split('/').pop()}`
             : p.kind;
         page.append(d);
+        if (!this.rectByPara.has(p.i)) this.rectByPara.set(p.i, d);
       }
     }
     this.has = true;
+  }
+
+  /** Which block covers this md offset (or the nearest one above it)? -1 = none. */
+  paraIndexAt(off: number): number {
+    let best = -1;
+    for (const p of this.paras) {
+      if (p.start > off) break;
+      best = p.i;
+      if (off <= p.end) break;
+    }
+    return best;
+  }
+
+  /** Editor → page sync: center this block's rect in the scroll pane. */
+  scrollToPara(i: number): void {
+    this.rectByPara.get(i)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   get ready(): boolean {
@@ -96,5 +115,6 @@ export class PagePreview {
   clear(): void {
     this.element.replaceChildren();
     this.has = false;
+    this.rectByPara.clear();
   }
 }

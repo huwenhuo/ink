@@ -118,6 +118,7 @@ export class DocModule {
   private errBox: HTMLDivElement;
   private fitBox: HTMLDivElement;
   private pendingBox: HTMLDivElement; // "Rendering x.md…" while a fresh doc compiles
+  private lastSyncedPara = -1; // editor→page scroll sync: last block we scrolled to
   private dirtyMark: HTMLSpanElement;
   private link: FileLink | null = null;
   private watcher: FileWatcher | null = null;
@@ -238,6 +239,7 @@ export class DocModule {
     });
     this.editor.onCursor = () => {
       if (this.stylePane.shown) this.revealStyleRule();
+      this.syncPreviewToCursor();
     };
     src.append(bar, this.editor.element, this.refsBox, this.checkBox, this.placeBox, this.stylePane.element);
     this.citePanel = new CitePanel(src, (key) => this.insertAtCursor(`[@${key}]`));
@@ -305,6 +307,7 @@ export class DocModule {
       this.savedText = text;
       this.setDirty(false);
       this.lastPages = 0;
+      this.lastSyncedPara = -1;
       this.figPages.clear();
       this.pageView.clear();
       // the old doc's render must not linger: blank it and say what's coming
@@ -1084,6 +1087,19 @@ time (relative to this doc; never edited on disk).
       ? 'switch to the native PDF viewer (text selection, search)'
       : 'switch to the interactive page view (click a paragraph to jump to its source)';
     this.viewBtn.hidden = !this.pageView.ready;
+  }
+
+  /** Editor → page: clicking/typing in the md scrolls the page view to the
+   *  block under the cursor (only when the interactive pages are showing;
+   *  the native PDF iframe can't be scrolled from here). */
+  private syncPreviewToCursor(): void {
+    if (this.pageView.element.hidden || !this.pageView.ready) return;
+    const i = this.pageView.paraIndexAt(this.editor.selectionStart);
+    // scroll only when the block under the cursor changes — keeps typing calm
+    if (i >= 0 && i !== this.lastSyncedPara) {
+      this.lastSyncedPara = i;
+      this.pageView.scrollToPara(i);
+    }
   }
 
   /** P1: a paragraph on the page was clicked — select its md source.
