@@ -698,3 +698,6 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   always visible. Tabs are session-only; no persistence.
 - Gate green (175 tests); deployed on 5174. Browser check of the tab
   strip still to run (checklist item to add).
+- Follow-up (same day): tabs moved into the main toolbar right after 📚
+  as compact chips (doc-mode only via data-modes) — reclaims the
+  full-width row above the editor. `cb15a9b`.
