@@ -137,9 +137,11 @@ export class DocModule {
       bar.append(b);
       return b;
     };
-    mk('Export PDF', 'compile to pdf_files/<name>.pdf', () => void this.compile('pdf', true));
-    mk('Export DOCX', 'pandoc -> .docx in pdf_files/ (citations resolved)', () => void this.compile('docx', true));
-    mk('Export PPTX', 'pandoc -> .pptx in pdf_files/ (one slide per # heading)', () => void this.compile('pptx', true));
+    // PDF export lives in the command bar (`export pdf`); the preview pane
+    // already renders the PDF — these two are real deliverables, kept as
+    // icons so the toolbar stays one line
+    mk('📄', 'Export DOCX — pandoc -> .docx in pdf_files/ (citations resolved)', () => void this.compile('docx', true));
+    mk('📽', 'Export PPTX — pandoc -> .pptx in pdf_files/ (one slide per # heading)', () => void this.compile('pptx', true));
     mk('Cite', 'search the bib library, insert [@key] at the caret', () => this.citePanel.toggle());
     mk('Fit', 'shrink figures/margins/font to fit a page budget', () => {
       const ask = prompt('Fit to how many pages?', String(pagesMax(this.editor.value) || 2));
