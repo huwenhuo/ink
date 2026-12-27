@@ -46,6 +46,7 @@ export class FilePanel {
         this.cache.clear();
         this.render();
       }),
+      mkBtn('⌂', 'root at the open file’s folder', () => this.rootAtActive()),
     );
     this.treeEl = document.createElement('div');
     this.treeEl.className = 'fp-tree';
@@ -53,6 +54,12 @@ export class FilePanel {
     const handle = document.createElement('div');
     this.root.insertAdjacentElement('afterend', handle);
     makeSplitter({ handle, target: this.root, prop: 'width', min: 140, storageKey: 'ink.fp.w' });
+    document.addEventListener('pointerdown', (e) => {
+      if (this.menu && !(e.target as HTMLElement).closest('.fp-menu')) this.closeMenu();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeMenu();
+    });
     void this.init();
   }
 
@@ -98,6 +105,40 @@ export class FilePanel {
     this.render();
   }
 
+  private rootAtActive(): void {
+    if (!this.active) return;
+    void this.setBase(this.active.slice(0, this.active.lastIndexOf('/')) || '/');
+  }
+
+  // right-click menu: make any folder the tree root (no more whole-tree view)
+  private menu: HTMLDivElement | null = null;
+
+  private closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+
+  private showMenu(x: number, y: number, dir: string, label: string): void {
+    this.closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'fp-menu';
+    const item = (text: string, fn: () => void) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.addEventListener('click', () => {
+        this.closeMenu();
+        fn();
+      });
+      menu.append(b);
+    };
+    if (dir !== this.base) item(`⌂ root here — ${label}`, () => void this.setBase(dir));
+    item('copy path', () => void navigator.clipboard?.writeText(dir).catch(() => {}));
+    menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 80)}px`;
+    document.body.append(menu);
+    this.menu = menu;
+  }
+
   private async ensure(dir: string): Promise<void> {
     this.cache.set(dir, new Error('loading…'));
     try {
@@ -128,6 +169,7 @@ export class FilePanel {
   }
 
   private render(): void {
+    this.closeMenu();
     const frag = document.createDocumentFragment();
     this.renderDir(frag, this.base, 0);
     this.treeEl.replaceChildren(frag);
@@ -151,6 +193,10 @@ export class FilePanel {
       const row = this.row('fp-row dir', depth, `${open ? '▾' : '▸'} ${d}`);
       row.addEventListener('click', () => this.toggleDir(full));
       row.addEventListener('dblclick', () => this.openDir(full));
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        this.showMenu(e.clientX, e.clientY, full, d);
+      });
       into.append(row);
       if (open) this.renderDir(into, full, depth + 1);
     }
@@ -169,6 +215,10 @@ export class FilePanel {
       row.addEventListener('click', () => {
         this.setActive(full);
         this.onPick(full);
+      });
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        this.showMenu(e.clientX, e.clientY, full, f.name);
       });
       into.append(row);
     }
