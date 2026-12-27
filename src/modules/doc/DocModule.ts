@@ -299,6 +299,7 @@ export class DocModule {
 
   /** Write the live editor state back into the current tab record. */
   private stash(): void {
+    if (!this.active) return; // exit() already stashed; a stale editor must never overwrite
     const t = this.openDocs.find((d) => d.link === this.link || (this.link === null && d.key === DocModule.tabKey(null, this.name)));
     if (t) {
       t.text = this.editor.value;
@@ -320,8 +321,10 @@ export class DocModule {
     this.renderTabs();
   }
 
+  /** Click a tab — works while doc mode is in the background (unified
+   *  tab strip: clicking a doc tab from svg mode re-enters doc mode). */
   private async switchTo(t: DocTab): Promise<void> {
-    if (t.link === this.link) return;
+    if (this.active && t.link === this.link) return;
     this.stash();
     if (this.stylePane.unsaved) await this.stylePane.save().catch(() => {});
     let text = t.text;
@@ -348,7 +351,12 @@ export class DocModule {
       }
     }
     this.openDocs = this.openDocs.filter((d) => d.key !== t.key);
-    if (t.link === this.link || (this.link === null && t.key === DocModule.tabKey(null, this.name))) {
+    // closing the last-active tab while doc mode is backgrounded just
+    // removes it — the user stays in the figure editor, no surprise re-entry
+    if (
+      this.active &&
+      (t.link === this.link || (this.link === null && t.key === DocModule.tabKey(null, this.name)))
+    ) {
       const next = this.openDocs[this.openDocs.length - 1];
       if (next) await this.switchTo(next);
       else {
@@ -360,15 +368,24 @@ export class DocModule {
     this.renderTabs();
   }
 
+  /** The tab currently on screen (none while doc mode is backgrounded —
+   *  this.link is null then, and a mem tab's null link must not match). */
+  private isActiveTab(t: DocTab): boolean {
+    return (
+      this.active &&
+      (t.link === this.link || (this.link === null && t.key === DocModule.tabKey(null, this.name)))
+    );
+  }
+
   private tabEl(t: DocTab): HTMLElement {
     const el = document.createElement('div');
-    el.className = 'doc-tab' + (t.link === this.link ? ' on' : '');
+    el.className = 'doc-tab' + (this.isActiveTab(t) ? ' on' : '');
     el.title = t.key.startsWith('mem:') ? t.name : `${t.key}\nclick to switch · ✕ to close (saves first)`;
     const nm = document.createElement('span');
     nm.className = 'nm';
     nm.textContent = t.name;
     el.append(nm);
-    if (t.link === this.link ? this.dirty : t.dirty) {
+    if (this.isActiveTab(t) ? this.dirty : t.dirty) {
       const dot = document.createElement('span');
       dot.className = 'dot';
       dot.textContent = '●';
@@ -406,7 +423,7 @@ export class DocModule {
       menu.className = 'doc-tab-menu';
       for (const t of hidden) {
         const item = document.createElement('div');
-        item.className = 'doc-tab-menu-item' + (t.link === this.link ? ' on' : '');
+        item.className = 'doc-tab-menu-item' + (this.isActiveTab(t) ? ' on' : '');
         item.textContent = t.name;
         item.title = t.key;
         item.addEventListener('click', () => {
@@ -427,7 +444,7 @@ export class DocModule {
       this.tabBar.append(more, menu);
     }
     for (const t of pinned) this.tabBar.append(this.tabEl(t));
-    const activeHidden = hidden.find((t) => t.link === this.link);
+    const activeHidden = hidden.find((t) => this.isActiveTab(t));
     if (activeHidden) this.tabBar.append(this.tabEl(activeHidden));
   }
 

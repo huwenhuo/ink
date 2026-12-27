@@ -71,6 +71,10 @@ export class App {
   private hint: HTMLElement;
   private zoomLabel: HTMLElement;
   private docName: HTMLElement;
+  /** the figure's tab in the unified strip (App-owned; doc tabs are DocModule's). */
+  private svgTabHost: HTMLElement;
+  /** unsaved figure edits (approximate: any edit sets it, save/open clears it). */
+  private svgDirty = false;
   /** Standalone editor for .style files opened directly from the panel. */
   private styleView: StylePane;
   private styleWrap: HTMLDivElement;
@@ -88,6 +92,7 @@ export class App {
     this.hint = document.getElementById('empty-hint')!;
     this.zoomLabel = document.getElementById('zoom-label')!;
     this.docName = document.getElementById('doc-name')!;
+    this.svgTabHost = document.getElementById('svg-tab')!;
     this.statusText = document.getElementById('status-text')!;
     this.fileInput = document.getElementById('file-input') as HTMLInputElement;
 
@@ -384,6 +389,7 @@ export class App {
       this.viewport.fit(width, height, this.doc.sizePx!.widthPx, this.doc.sizePx!.heightPx);
     }
     this.setLink(link);
+    this.svgDirty = false;
     this.updateStatusFromDoc();
     this.applyMode();
   }
@@ -408,6 +414,75 @@ export class App {
     // the toolbar is editing chrome — the start screen replaces it entirely
     const toolbar = document.getElementById('toolbar');
     if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
+    this.renderSvgTab();
+  }
+
+  /** The unified strip's figure tab: click switches back from doc mode,
+   *  ✕ closes the figure and leaves the documents open. */
+  private renderSvgTab(): void {
+    const host = this.svgTabHost;
+    host.replaceChildren();
+    if (this.doc.isEmpty) {
+      host.hidden = true;
+      return;
+    }
+    const name = this.docName.textContent || this.link?.label || this.doc.fileName || 'figure.svg';
+    const el = document.createElement('div');
+    el.className = 'doc-tab' + (this.computeMode() === 'svg' ? ' on' : '');
+    el.title =
+      (this.link instanceof ServerFileLink ? `${this.link.path}\n` : '') +
+      'click to switch to the figure editor';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = name;
+    el.append(nm);
+    if (this.svgDirty) {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.textContent = '●';
+      el.append(dot);
+    }
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '✕';
+    x.title = 'close the figure — open documents stay in the strip';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeSvg();
+    });
+    el.append(x);
+    el.addEventListener('click', () => this.backToSvg());
+    host.append(el);
+  }
+
+  /** svg tab click: leave doc mode back to the figure (docs stay open). */
+  private backToSvg(): void {
+    if (this.computeMode() === 'svg') return;
+    if (this.docs.active) this.docs.exit();
+    this.applyMode();
+    this.overlay.drawSelection(this.selection, this.stage);
+    this.setStatus(this.link ? this.link.label : this.doc.fileName);
+  }
+
+  /** svg tab ✕: close just the figure; documents (and refs) stay open. */
+  private closeSvg(): void {
+    const name = this.docName.textContent || 'Figure';
+    if (this.svgDirty && !window.confirm(`${name}: unsaved edits — close anyway?`)) return;
+    this.nodes.exit();
+    this.setLink(null);
+    this.doc.clear();
+    this.stage.setDocument(null);
+    this.tree.setDocument(null);
+    this.selection.clear();
+    this.history.clear();
+    this.bboxIndex.invalidate();
+    this.docName.textContent = '';
+    this.files.setActive('');
+    this.svgDirty = false;
+    localStorage.removeItem('ink.lastFile');
+    this.setStatus(this.docs.active || this.refs.active ? 'Figure closed' : 'Closed');
+    this.applyMode();
   }
 
   /** vim mode indicator in the status bar (doc mode only). */
@@ -451,6 +526,7 @@ export class App {
     this.bboxIndex.invalidate();
     this.docName.textContent = '';
     this.files.setActive('');
+    this.svgDirty = false;
     localStorage.removeItem('ink.lastFile');
     // drop ?open= so a browser reload doesn't reopen the file
     const params = new URLSearchParams(window.location.search);
@@ -518,6 +594,8 @@ export class App {
     try {
       await this.link.write(text);
       await this.watcher?.syncBaseline();
+      this.svgDirty = false;
+      this.renderSvgTab();
       this.setStatus(`Saved → ${this.link.label}`);
     } catch (err) {
       this.setStatus(`Save failed: ${String(err)}`);
@@ -556,11 +634,13 @@ export class App {
     };
   }
 
-  private onDocChanged(): void {
+  private onDocChanged(markDirty = true): void {
+    if (markDirty) this.svgDirty = true;
     this.bboxIndex?.invalidate();
     this.overlay.drawSelection(this.selection, this.stage);
     this.nodes.sync();
     this.tree.refresh();
+    this.renderSvgTab();
   }
 
   private undoRedo(undo: boolean): void {
