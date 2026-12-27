@@ -170,6 +170,22 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
     res.end(JSON.stringify(result));
     return;
   }
+  if (url.pathname === '/ink-api/refs/clip' && req.method === 'POST') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    let body: { doi?: string; pmid?: string } = {};
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      /* fall through to the validation error below */
+    }
+    const { clipToLibrary } = await import('./ink-refs');
+    const result = await clipToLibrary(String(body.doi ?? ''), String(body.pmid ?? ''));
+    res.statusCode = result.ok ? 200 : 422;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(result));
+    return;
+  }
   if (url.pathname === '/ink-api/refs/pubmed' && req.method === 'GET') {
     const { pubmedSearch } = await import('./ink-refs');
     const result = await pubmedSearch(url.searchParams.get('query') ?? '');

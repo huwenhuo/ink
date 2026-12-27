@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Ink Clipper",
+  "version": "0.1",
+  "description": "Save the paper you are browsing (DOI or PubMed page) into Ink's library.bib with one click.",
+  "permissions": ["storage", "tabs", "activeTab", "scripting", "notifications"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "Save to Ink" }
+}

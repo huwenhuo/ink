@@ -67,6 +67,72 @@ export function parseEsummary(json: unknown): PubmedHit[] {
   return hits;
 }
 
+/**
+ * Browser clipper target: append the paper (by DOI, or PMID when no DOI)
+ * straight into the canonical library.bib with `keywords = {to-read}`.
+ * Dedupes by key or DOI; creates the file/dir if missing. The refs
+ * manager's FileWatcher picks the write up live.
+ */
+export async function clipToLibrary(
+  doi: string,
+  pmid: string,
+): Promise<{ ok: boolean; key?: string; path?: string; dup?: boolean; errors?: string }> {
+  const { appendEntry, uniqueKey } = await import('../src/modules/cite/bibEdit');
+  const { parseBib } = await import('../src/modules/cite/parseBib');
+  const { readFile, writeFile, mkdir } = await import('node:fs/promises');
+  const { dirname } = await import('node:path');
+  const d = doi.trim().replace(/^doi:\s*/i, '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+  const p = pmid.trim().replace(/^PMID:?/i, '');
+  let type = 'article';
+  let key = '';
+  let fields: Record<string, string> = {};
+  if (d) {
+    const r = await importDoi(d);
+    if (!r.ok || !r.entry) return { ok: false, errors: r.errors ?? 'doi import failed' };
+    const e = parseBib(r.entry)[0];
+    if (!e) return { ok: false, errors: 'could not parse the returned BibTeX' };
+    type = e.type;
+    key = e.key;
+    fields = e.fields;
+  } else if (p) {
+    if (!/^\d{4,10}$/.test(p)) return { ok: false, errors: `not a PMID: ${p}` };
+    const sum = await fetch(
+      `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=${p}`,
+      { signal: AbortSignal.timeout(TIMEOUT_MS) },
+    );
+    if (!sum.ok) return { ok: false, errors: `esummary ${sum.status}` };
+    const hit = parseEsummary(await sum.json())[0];
+    if (!hit) return { ok: false, errors: `PubMed ${p} not found` };
+    if (hit.doi) return clipToLibrary(hit.doi, ''); // prefer the full doi.org record
+    key = `pmid${p}`;
+    fields = { author: hit.authors.join(' and '), title: hit.title, journal: hit.journal, year: hit.year };
+  } else {
+    return { ok: false, errors: 'clip needs a doi or pmid' };
+  }
+  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)];
+  const path = process.env.INK_BIB_PATH || `${roots[0]}/inkwell/refs/library.bib`;
+  let text = '';
+  try {
+    text = await readFile(path, 'utf8');
+  } catch {
+    await mkdir(dirname(path), { recursive: true });
+  }
+  const doiWant = (fields.doi ?? '').trim().toLowerCase();
+  if (
+    parseBib(text).some(
+      (e) =>
+        e.key.toLowerCase() === key.toLowerCase() ||
+        (doiWant !== '' && (e.fields.doi ?? '').trim().toLowerCase() === doiWant),
+    )
+  ) {
+    return { ok: true, key, path, dup: true };
+  }
+  fields.keywords = fields.keywords ? `${fields.keywords}, to-read` : 'to-read';
+  const finalKey = uniqueKey(text, key);
+  await writeFile(path, appendEntry(text, type, finalKey, fields));
+  return { ok: true, key: finalKey, path };
+}
+
 export async function pubmedSearch(query: string): Promise<{ ok: boolean; results?: PubmedHit[]; errors?: string }> {
   try {
     const es = await fetch(
