@@ -3,7 +3,7 @@
  * editor showing the doc's `stylesheet:` file. The rule that governs
  * whatever the source caret is on lights up (figure#label rules win over
  * the bare figure rule; headings match heading.level-N then heading;
- * prose matches text). Editing here is plain CodeMirror (no vim);
+ * prose matches text). Vim here too (same mode reporting as CodeEditor);
  * Ctrl+S writes the file and recompiles the preview.
  *
  * parseStyle lives in plugins/ (server code) but is pure — the client
@@ -15,6 +15,7 @@ import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, EditorView, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { getCM, vim } from '@replit/codemirror-vim';
 import { parseStyle, type StyleRule } from '../../../plugins/ink-style';
 
 const paneTheme = EditorView.theme({
@@ -56,6 +57,8 @@ export interface StylePaneDeps {
   onSave: (text: string) => Promise<void>;
   onDirty: (dirty: boolean) => void;
   status: (t: string) => void;
+  /** vim NORMAL/INSERT/VISUAL for the status bar (same channel as the doc editor). */
+  onMode?: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
 }
 
 export class StylePane {
@@ -100,6 +103,7 @@ export class StylePane {
           syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           EditorView.lineWrapping,
           keymap.of([...defaultKeymap, ...historyKeymap]),
+          vim(),
           paneTheme,
           keymap.of([
             {
@@ -112,6 +116,12 @@ export class StylePane {
             },
           ]),
           EditorView.updateListener.of((u) => {
+            const vimState = getCM(u.view)?.state?.vim as
+              | { insertMode?: boolean; visualMode?: boolean }
+              | undefined;
+            if (vimState && this.deps.onMode) {
+              this.deps.onMode(vimState.insertMode ? 'INSERT' : vimState.visualMode ? 'VISUAL' : 'NORMAL');
+            }
             if (!u.docChanged) return;
             this.text = u.state.doc.toString();
             this.rules = parseStyle(this.text).rules;

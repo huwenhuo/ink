@@ -184,6 +184,7 @@ export class App {
       },
       onDirty: () => {},
       status: (t) => this.setStatus(t),
+      onMode: (m) => this.setVimMode(m),
     });
     this.styleWrap = document.createElement('div');
     this.styleWrap.className = 'style-view';

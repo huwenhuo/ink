@@ -211,6 +211,7 @@ export class DocModule {
       onSave: (text) => this.saveStyle(text),
       onDirty: () => this.updateTitle(),
       status: (t) => this.deps.status(t),
+      onMode: (m) => this.deps.onMode(m),
     });
     this.editor.onCursor = () => {
       if (this.stylePane.shown) this.revealStyleRule();
