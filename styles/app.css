@@ -367,6 +367,10 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   font: 11px ui-monospace, monospace; color: #cdd3dc; background: #3a3e45; opacity: 0.85;
   border: 1px solid #464b53; border-radius: 5px; padding: 2px 8px; cursor: pointer; }
 .pv-toggle:hover { opacity: 1; }
+.pv-pending { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center;
+  justify-content: center; color: #cdd3dc; font: 13px ui-monospace, monospace;
+  background: #525659; pointer-events: none; }
+.pv-pending[hidden] { display: none; }
 .doc-err {
   position: absolute; left: 10px; right: 10px; bottom: 10px; max-height: 45%; overflow: auto;
   background: #fff0f0; color: #8a1c1c; border: 1px solid #d9a0a0; border-radius: 6px;

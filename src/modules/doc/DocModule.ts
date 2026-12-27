@@ -117,6 +117,7 @@ export class DocModule {
   private pageMode = localStorage.getItem('ink.doc.pageView') !== '0';
   private errBox: HTMLDivElement;
   private fitBox: HTMLDivElement;
+  private pendingBox: HTMLDivElement; // "Rendering x.md…" while a fresh doc compiles
   private dirtyMark: HTMLSpanElement;
   private link: FileLink | null = null;
   private watcher: FileWatcher | null = null;
@@ -260,7 +261,10 @@ export class DocModule {
     this.fitBox = document.createElement('div');
     this.fitBox.className = 'doc-fit';
     this.fitBox.hidden = true;
-    prev.append(this.iframe, this.pageView.element, this.errBox, this.fitBox, this.viewBtn);
+    this.pendingBox = document.createElement('div');
+    this.pendingBox.className = 'pv-pending';
+    this.pendingBox.hidden = true;
+    prev.append(this.iframe, this.pageView.element, this.errBox, this.fitBox, this.pendingBox, this.viewBtn);
 
     const split = document.createElement('div');
     this.root.append(src, split, prev);
@@ -303,6 +307,11 @@ export class DocModule {
       this.lastPages = 0;
       this.figPages.clear();
       this.pageView.clear();
+      // the old doc's render must not linger: blank it and say what's coming
+      this.iframe.src = 'about:blank';
+      this.errBox.hidden = true;
+      this.pendingBox.textContent = `Rendering ${name}…`;
+      this.pendingBox.hidden = false;
       this.applyView();
     } else if (!this.dirty) {
       this.editor.value = text;
@@ -1015,6 +1024,7 @@ time (relative to this doc; never edited on disk).
 
   private async compile(to: 'pdf' | 'docx' | 'pptx', final = false): Promise<void> {
     if (!(this.link instanceof ServerFileLink)) {
+      this.pendingBox.hidden = true;
       this.deps.status(`${this.name} — preview needs a server file (Open path…)`);
       return;
     }
@@ -1029,6 +1039,7 @@ time (relative to this doc; never edited on disk).
       const j = (await r.json()) as CompileResponse;
       if (j.ok && to === 'pdf' && j.out) {
         this.errBox.hidden = true;
+        this.pendingBox.hidden = true;
         const token = Date.now();
         this.iframe.src = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${token}`;
         this.pageView.setData(j.pageImgs, j.paras, token);
@@ -1043,12 +1054,14 @@ time (relative to this doc; never edited on disk).
         this.deps.status(`Exported ${j.out ?? to}`);
       } else {
         const first = String(j.errors ?? 'compile failed').split('\n').find((l) => l.trim()) ?? '';
+        this.pendingBox.hidden = true;
         this.errBox.textContent = j.errors ?? 'compile failed';
         this.errBox.hidden = false;
         // visible even with the preview pane closed
         this.deps.status(`⚠ compile failed: ${first.slice(0, 160)}`);
       }
     } catch (err) {
+      this.pendingBox.hidden = true;
       this.deps.status(`compile request failed: ${String(err)}`);
     } finally {
       this.compiling = false;
