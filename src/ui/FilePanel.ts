@@ -157,8 +157,7 @@ export class FilePanel {
     this.openDir(dir);
   }
 
-  /** Expand (and fetch if needed). dblclick lands here after the second
-   * click already collapsed again — net effect: stays open, Explorer-like. */
+  /** Expand (and fetch if needed) — single click. */
   private openDir(dir: string): void {
     this.expanded.add(dir);
     const cached = this.cache.get(dir);
@@ -191,8 +190,9 @@ export class FilePanel {
       const full = `${listing.path}/${d}`;
       const open = this.expanded.has(full);
       const row = this.row('fp-row dir', depth, `${open ? '▾' : '▸'} ${d}`);
+      row.title = 'click: open/close · double-click: enter (make root) · right-click: menu';
       row.addEventListener('click', () => this.toggleDir(full));
-      row.addEventListener('dblclick', () => this.openDir(full));
+      row.addEventListener('dblclick', () => void this.setBase(full));
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         this.showMenu(e.clientX, e.clientY, full, d);

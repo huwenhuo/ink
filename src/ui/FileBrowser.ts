@@ -44,7 +44,7 @@ export class FileBrowser {
     head.className = 'fb-head';
     const title = document.createElement('span');
     title.className = 'panel-title';
-    title.textContent = 'Open SVG from server';
+    title.textContent = 'Open from server — .svg / .md / .bib';
     title.style.margin = '0';
     const closeBtn = document.createElement('button');
     closeBtn.className = 'ctl ctl-btn';
