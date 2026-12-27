@@ -73,8 +73,6 @@ body {
 }
 #mode-bar button:hover { background: #464b53; }
 #mode-bar button:active { background: var(--accent); color: #fff; }
-/* file actions ride the right edge so the tabs never shift between modes */
-#btn-open-path { margin-left: auto; }
 
 #zoom-label { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
 

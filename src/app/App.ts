@@ -434,10 +434,8 @@ export class App {
   private renderSvgTab(): void {
     const host = this.svgTabHost;
     host.replaceChildren();
-    if (this.doc.isEmpty) {
-      host.hidden = true;
-      return;
-    }
+    host.hidden = this.doc.isEmpty; // the span has no data-modes now — we own hidden
+    if (this.doc.isEmpty) return;
     const name = this.docName.textContent || this.link?.label || this.doc.fileName || 'figure.svg';
     const el = document.createElement('div');
     el.className = 'doc-tab' + (this.computeMode() === 'svg' ? ' on' : '');

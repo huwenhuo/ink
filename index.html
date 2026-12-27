@@ -15,6 +15,10 @@
            actions right-aligned — nothing mode-dependent can shift the tabs -->
       <header id="toolbar">
         <span class="brand">Ink</span>
+        <button id="btn-open-path" type="button" data-modes="svg empty doc refs style" title="Open a file on the server by absolute path; watches it for changes">Open path…</button>
+        <button id="btn-files" type="button" data-modes="svg empty doc refs style" title="File panel (\)">📁</button>
+        <button id="btn-save" type="button" data-modes="svg doc style" title="Save (Ctrl+S)">Save</button>
+        <button id="btn-close" type="button" data-modes="svg doc refs style" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
         <button id="btn-doc" type="button" data-modes="svg doc refs" title="New markdown document (Nature-style, live PDF preview)">¶</button>
         <button id="btn-refs" type="button" data-modes="svg doc refs" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
         <!-- unified switcher: the open figure (App.renderSvgTab) + open markdown
@@ -22,10 +26,6 @@
         <span id="svg-tab" class="doc-tabs"></span>
         <span id="doc-tabs" class="doc-tabs"></span>
         <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
-        <button id="btn-open-path" type="button" data-modes="svg empty doc refs style" title="Open a file on the server by absolute path; watches it for changes">Open path…</button>
-        <button id="btn-files" type="button" data-modes="svg empty doc refs style" title="File panel (\)">📁</button>
-        <button id="btn-save" type="button" data-modes="svg doc style" title="Save (Ctrl+S)">Save</button>
-        <button id="btn-close" type="button" data-modes="svg doc refs style" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
       </header>
       <!-- second row: the current mode's tools (svg here; doc mode carries its
            own .doc-toolbar inside the pane, at this same level) -->
