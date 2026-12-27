@@ -155,6 +155,7 @@ export class App {
     });
     this.docs = new DocModule({
       host,
+      tabHost: document.getElementById('doc-tabs')!,
       status: (t) => this.setStatus(t),
       onActiveChanged: (active) => {
         document.getElementById('app')?.classList.toggle('doc-mode', active);

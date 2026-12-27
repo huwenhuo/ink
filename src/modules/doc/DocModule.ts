@@ -33,6 +33,8 @@ export interface DocModuleDeps {
   status: (t: string) => void;
   onActiveChanged: (active: boolean) => void;
   onMode: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
+  /** toolbar element the open-doc tab strip renders into */
+  tabHost: HTMLElement;
   /** last tab closed — leave doc mode */
   onEmpty?: () => void;
 }
@@ -98,7 +100,7 @@ export class DocModule {
   private watcher: FileWatcher | null = null;
   private name = '';
   private openDocs: DocTab[] = [];
-  private tabBar: HTMLDivElement;
+  private tabBar: HTMLElement;
   private savedText = '';
   private dirty = false;
   private compiling = false;
@@ -123,8 +125,7 @@ export class DocModule {
 
     const src = document.createElement('div');
     src.className = 'doc-src';
-    this.tabBar = document.createElement('div');
-    this.tabBar.className = 'doc-tabs';
+    this.tabBar = deps.tabHost;
     const bar = document.createElement('div');
     bar.className = 'doc-toolbar';
     const mk = (label: string, title: string, fn: () => void) => {
@@ -212,7 +213,7 @@ export class DocModule {
     this.editor.onCursor = () => {
       if (this.stylePane.shown) this.revealStyleRule();
     };
-    src.append(this.tabBar, bar, this.editor.element, this.refsBox, this.checkBox, this.placeBox, this.stylePane.element);
+    src.append(bar, this.editor.element, this.refsBox, this.checkBox, this.placeBox, this.stylePane.element);
     this.citePanel = new CitePanel(src, (key) => this.insertAtCursor(`[@${key}]`));
 
     const prev = document.createElement('div');
