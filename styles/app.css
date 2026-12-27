@@ -550,6 +550,40 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .doc-style .cm-editor { flex: 1; min-height: 0; }
 
 /* L3 place panel: pin figures to page corners (writes at: rules to .style) */
+/* ---- doc tabs: opened documents strip ---- */
+.doc-tabs {
+  position: relative; display: flex; align-items: flex-end; gap: 3px;
+  padding: 3px 4px 0; background: #1a1c20; border-bottom: 1px solid #2c3036;
+  overflow: visible; flex: none;
+}
+.doc-tab {
+  display: flex; align-items: center; gap: 6px; padding: 3px 7px;
+  background: #23262a; color: #a8adb5; border-radius: 5px 5px 0 0;
+  font-size: 11.5px; cursor: pointer; max-width: 170px; user-select: none;
+}
+.doc-tab:hover { background: #2a2e33; }
+.doc-tab.on { background: #2e3238; color: #e6e8ec; }
+.doc-tab .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-tab .dot { color: #d97c34; font-size: 9px; }
+.doc-tab .x {
+  border: 0; background: none; color: #6b7078; cursor: pointer;
+  padding: 0 1px; font-size: 11px; line-height: 1;
+}
+.doc-tab .x:hover { color: #e06c75; }
+.doc-tab-more {
+  border: 0; background: #23262a; color: #a8adb5; border-radius: 5px 5px 0 0;
+  padding: 3px 8px; cursor: pointer; font-size: 12px;
+}
+.doc-tab-more:hover { background: #2a2e33; }
+.doc-tab-menu {
+  position: absolute; top: 100%; left: 4px; z-index: 40; min-width: 140px;
+  background: #23262a; border: 1px solid #464b53; border-radius: 0 6px 6px 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.doc-tab-menu-item { padding: 5px 10px; font-size: 11.5px; color: #c8ccd2; cursor: pointer; }
+.doc-tab-menu-item:hover { background: #2e3238; }
+.doc-tab-menu-item.on { color: #9fd08f; }
+
 .doc-place {
   position: absolute; right: 0; top: 28px; bottom: 0; width: 300px; z-index: 5;
   overflow: auto; padding: 8px 10px;

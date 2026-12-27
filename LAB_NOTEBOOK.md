@@ -675,3 +675,26 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
   band-verify/fallback pass is the identified fix.
 - Next: B′ overlay gestures; browser checklist #21–25; band-collision
   fallback.
+
+# 2026-12-27 — il4 de-formatting + document tabs
+
+- Moved formatting out of il4.md into where it belongs: the four figure
+  brace payloads (width/placement) became `figure#label { width: … }`
+  rules in il4.style (defaults already covered nsclc), and the four
+  standalone bold "headers" (BACKGROUND:, STUDY HYPOTHESIS…,
+  EXPERIMENTAL APPROACH:, REFERENCES) became real `##` headings — the
+  stray Word underlines went with them. Verified word-for-word
+  identical text on every page; only ~50 words reflow upward from the
+  headings' spacing; still 6 pages, figures within 3 pt. Originals
+  kept: `il4.md.bak-20261227`, `.ink-build/il4-before-strip.pdf`.
+  Inline lead-ins (`**Human samples:**`, `*[The goal:]{.underline}*`)
+  stay — sentence emphasis, not page formatting; a `{.runin}` class +
+  .style rule is the clean follow-up if we want them styled centrally.
+- Doc tabs: doc mode now keeps every opened .md as a tab (strip above
+  the toolbar — the active tab doubles as the current-file display).
+  Unsaved edits survive switching (buffer stashed in the tab record,
+  never written anywhere); ✕ saves before closing (active or
+  background); beyond 3 tabs the rest fold into a … menu, active tab
+  always visible. Tabs are session-only; no persistence.
+- Gate green (175 tests); deployed on 5174. Browser check of the tab
+  strip still to run (checklist item to add).

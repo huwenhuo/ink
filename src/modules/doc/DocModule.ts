@@ -33,6 +33,18 @@ export interface DocModuleDeps {
   status: (t: string) => void;
   onActiveChanged: (active: boolean) => void;
   onMode: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
+  /** last tab closed — leave doc mode */
+  onEmpty?: () => void;
+}
+
+/** One opened document: the buffer as last seen by the tab bar, so an
+ *  unsaved one survives switching away and back (never written anywhere). */
+interface DocTab {
+  key: string;
+  link: FileLink | null;
+  name: string;
+  text: string;
+  dirty: boolean;
 }
 
 interface FigurePlacement {
@@ -85,6 +97,8 @@ export class DocModule {
   private link: FileLink | null = null;
   private watcher: FileWatcher | null = null;
   private name = '';
+  private openDocs: DocTab[] = [];
+  private tabBar: HTMLDivElement;
   private savedText = '';
   private dirty = false;
   private compiling = false;
@@ -109,6 +123,8 @@ export class DocModule {
 
     const src = document.createElement('div');
     src.className = 'doc-src';
+    this.tabBar = document.createElement('div');
+    this.tabBar.className = 'doc-tabs';
     const bar = document.createElement('div');
     bar.className = 'doc-toolbar';
     const mk = (label: string, title: string, fn: () => void) => {
@@ -196,7 +212,7 @@ export class DocModule {
     this.editor.onCursor = () => {
       if (this.stylePane.shown) this.revealStyleRule();
     };
-    src.append(bar, this.editor.element, this.refsBox, this.checkBox, this.placeBox, this.stylePane.element);
+    src.append(this.tabBar, bar, this.editor.element, this.refsBox, this.checkBox, this.placeBox, this.stylePane.element);
     this.citePanel = new CitePanel(src, (key) => this.insertAtCursor(`[@${key}]`));
 
     const prev = document.createElement('div');
@@ -242,6 +258,7 @@ export class DocModule {
     this.deps.onActiveChanged(true);
     this.name = name;
     if (!same) {
+      this.stash(); // keep the previous tab's unsaved edits
       this.setLink(link);
       this.editor.value = text;
       this.savedText = text;
@@ -264,7 +281,148 @@ export class DocModule {
     void this.loadBib(text);
     void this.loadStyle(text);
     void this.compile('pdf');
+    this.registerTab(name, link, this.editor.value);
     this.editor.focus();
+  }
+
+  // ---- tabs ----------------------------------------------------------------
+
+  private static tabKey(link: FileLink | null, name: string): string {
+    return link instanceof ServerFileLink ? link.path : `mem:${name}`;
+  }
+
+  /** Write the live editor state back into the current tab record. */
+  private stash(): void {
+    const t = this.openDocs.find((d) => d.link === this.link || (this.link === null && d.key === DocModule.tabKey(null, this.name)));
+    if (t) {
+      t.text = this.editor.value;
+      t.dirty = this.dirty;
+      t.name = this.name;
+    }
+  }
+
+  private registerTab(name: string, link: FileLink | null, text: string): void {
+    const key = DocModule.tabKey(link, name);
+    let t = this.openDocs.find((d) => d.key === key);
+    if (!t) {
+      t = { key, link, name, text, dirty: false };
+      this.openDocs.push(t);
+    }
+    t.link = link;
+    t.name = name;
+    if (!t.dirty) t.text = text;
+    this.renderTabs();
+  }
+
+  private async switchTo(t: DocTab): Promise<void> {
+    if (t.link === this.link) return;
+    this.stash();
+    if (this.stylePane.unsaved) await this.stylePane.save().catch(() => {});
+    let text = t.text;
+    if (!t.dirty && t.link) {
+      try {
+        text = await t.link.read();
+      } catch {
+        /* stale copy beats an empty pane */
+      }
+    }
+    this.enter(t.name, text, t.link);
+    this.deps.status(`${t.name} (${this.openDocs.length} open)`);
+  }
+
+  private async closeTab(t: DocTab): Promise<void> {
+    if (t.link === this.link && this.dirty) await this.save();
+    else if (t.dirty && t.link) {
+      // background tab: its unsaved edits live in t.text
+      try {
+        await t.link.write(t.text);
+        t.dirty = false;
+      } catch {
+        /* save() reports; the tab still closes */
+      }
+    }
+    this.openDocs = this.openDocs.filter((d) => d.key !== t.key);
+    if (t.link === this.link || (this.link === null && t.key === DocModule.tabKey(null, this.name))) {
+      const next = this.openDocs[this.openDocs.length - 1];
+      if (next) await this.switchTo(next);
+      else {
+        this.exit();
+        this.deps.onEmpty?.();
+        return;
+      }
+    }
+    this.renderTabs();
+  }
+
+  private tabEl(t: DocTab): HTMLElement {
+    const el = document.createElement('div');
+    el.className = 'doc-tab' + (t.link === this.link ? ' on' : '');
+    el.title = t.key.startsWith('mem:') ? t.name : `${t.key}\nclick to switch · ✕ to close (saves first)`;
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = t.name;
+    el.append(nm);
+    if (t.link === this.link ? this.dirty : t.dirty) {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.textContent = '●';
+      el.append(dot);
+    }
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '✕';
+    x.title = 'close (saves unsaved edits)';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.closeTab(t);
+    });
+    el.append(x);
+    el.addEventListener('click', () => void this.switchTo(t));
+    return el;
+  }
+
+  /** Tab strip: the active file's name is always visible; beyond
+   *  MAX_VISIBLE tabs the rest fold into a … menu (the active one stays
+   *  shown even when it is in the folded range). */
+  private renderTabs(): void {
+    const MAX_VISIBLE = 3;
+    this.tabBar.replaceChildren();
+    const pinned = this.openDocs.slice(0, MAX_VISIBLE);
+    const hidden = this.openDocs.slice(MAX_VISIBLE);
+    if (hidden.length) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'doc-tab-more';
+      more.textContent = '…';
+      more.title = `${hidden.length} more open`;
+      const menu = document.createElement('div');
+      menu.className = 'doc-tab-menu';
+      for (const t of hidden) {
+        const item = document.createElement('div');
+        item.className = 'doc-tab-menu-item' + (t.link === this.link ? ' on' : '');
+        item.textContent = t.name;
+        item.title = t.key;
+        item.addEventListener('click', () => {
+          menu.hidden = true;
+          void this.switchTo(t);
+        });
+        menu.append(item);
+      }
+      more.addEventListener('click', (e) => {
+        e.stopPropagation();
+        menu.hidden = !menu.hidden;
+      });
+      const dismiss = () => {
+        menu.hidden = true;
+        document.removeEventListener('click', dismiss);
+      };
+      more.addEventListener('click', () => document.addEventListener('click', dismiss));
+      this.tabBar.append(more, menu);
+    }
+    for (const t of pinned) this.tabBar.append(this.tabEl(t));
+    const activeHidden = hidden.find((t) => t.link === this.link);
+    if (activeHidden) this.tabBar.append(this.tabEl(activeHidden));
   }
 
   /** Create <repo>/inkwell/doc/<name>.md from the Nature or slides template and edit it. */
@@ -340,6 +498,7 @@ time (relative to this doc; never edited on disk).
   }
 
   exit(): void {
+    this.stash();
     this.root.style.display = 'none';
     this.deps.onActiveChanged(false);
     this.citePanel.hide();
@@ -855,6 +1014,8 @@ time (relative to this doc; never edited on disk).
   private setDirty(d: boolean): void {
     this.dirty = d;
     this.dirtyMark.textContent = d ? '● unsaved' : '';
+    this.stash();
+    this.renderTabs();
     this.updateTitle();
   }
 
