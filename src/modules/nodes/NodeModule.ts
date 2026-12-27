@@ -27,7 +27,9 @@ import type { Viewport } from '../../core/view/Viewport';
  * separate 2-point segments, so double-clicking a stroke-only path chains
  * together all same-stroke segments whose ENDPOINTS touch and links their
  * shared joints: one handle per data point, dragging it moves every
- * segment meeting there — the curve bends as one.
+ * segment meeting there — the curve bends as one. Chaining stops at
+ * junctions where 3+ segments meet (spider arms sharing a center), so
+ * neighbouring curves stay separate.
  */
 
 const MAX_HANDLES = 3000;
@@ -296,7 +298,12 @@ export class NodeModule {
     while (queue.length > 0 && chain.size < MAX_CHAIN) {
       const cur = queue.shift()!;
       for (const k of endsOf.get(cur) ?? []) {
-        for (const nb of atEnd.get(k) ?? []) {
+        const nbs = atEnd.get(k) ?? [];
+        // A shattered polyline joint has exactly 2 segments meeting there.
+        // 3+ means separate curves cross/touch (spider arms at the center)
+        // — chain along each curve, not through the junction.
+        if (nbs.length > 2) continue;
+        for (const nb of nbs) {
           if (!chain.has(nb)) {
             chain.add(nb);
             queue.push(nb);
