@@ -123,3 +123,14 @@ Everything below runs in the browser; compile happens server-side.
     that paragraph, the doc saves, the preview re-renders and the page
     badge follows. Undo with Ctrl+Z in the source (it's a plain text
     move).
+26. **Page editing P1 (interactive preview)** — doc mode → Render: the
+    preview shows page IMAGES (not the PDF viewer); a `PDF` button sits
+    top-right. Hover a paragraph → soft blue highlight; click → the
+    editor selects that paragraph's markdown and scrolls to it. Click
+    a heading → selects the heading line. Click a figure → selects its
+    `![…](…){#fig:x}` line. Type an edit (dirty mark appears) → click
+    a paragraph → status says "buffer changed … Render", no jump.
+    Click **Render** → jump works again. Toggle `PDF` → native viewer;
+    `Page` → back to images; the choice is remembered across docs.
+    A doc without `pageImgs` (server too old / probe failed) shows the
+    PDF viewer with no toggle.

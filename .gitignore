@@ -5,9 +5,14 @@ dist/
 .ink-server.pid
 .ink-server.log
 .ink-build/
+.ink-server.url
+
+# local test copies of private docs — never commit
+.ink-test/
 
 # private demo project — never publish (manuscripts, library, figures)
-inkwell/
+inkwell
 
 # local Claude Code permissions (per-user, not project policy)
 .claude/settings.local.json
+.ink-commit*

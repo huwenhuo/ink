@@ -736,3 +736,33 @@ Afternoon session (same day), continuing the entry:
 - Gate green throughout (175 tests). ~30 commits unpushed, awaiting an
   explicit push request. Next: browser checklist for the new chrome;
   clipper feedback after real use; deferred drag-on-preview unchanged.
+
+Evening session (same day, `pageedit` branch/worktree), continuing the entry:
+
+- **P1 page editing shipped (uncommitted, this worktree)**: the doc-mode
+  preview is now interactive page images by default — hover highlights the
+  paragraph under the cursor, click selects its markdown in the editor.
+  A `PDF`/`Page` toggle (top-right, remembered) returns the native viewer.
+  Mechanism (pandoc 3.12 exposes no sourcepos to lua — `el.pos` nil — and
+  typst 0.15 SVG is glyph outlines, so both "obvious" routes are dead):
+  `ink_figloc.py --lines` dumps rendered text lines (pt) → new pure matcher
+  `plugins/ink-paras.ts` walks them with a monotonic cursor against
+  `listAnchors` blocks (alnum keys, symmetric digit strip, median-pitch gap
+  + tight-pitch heading break + next-head stop for lists/refs) →
+  `{page,x,y,w,h,start,end}` per block; pages rasterize to
+  `.ink-build/<stem>-pN.png` at zoom 2 (pymupdf). New client
+  `src/modules/doc/PagePreview.ts` (pt→% overlay rects). il4: 50/50 text
+  blocks matched, 0 unmatched; e2e through the compile route: 53 paras +
+  6 PNGs in the response, offsets verified against the buffer.
+  Stale guard: clicks are refused while the buffer is dirty (offsets are
+  compile-time snapshots). 185 tests green (+10 matcher).
+- Also fixed a server-killer: a failed compile left an unhandled rejection
+  on the `compileDoc` finally-chain (`void next.finally(...)`), which
+  killed the whole vite server on any EROFS/compile error. Now `.catch`d;
+  the middleware's 500 path works. Found by the worktree's read-only binds.
+- Worktree notes: `inkwell/` is gitignored → symlinked from `~/repos/ink`;
+  test docs staged under `.ink-test/` (writable il4 copy for browser
+  checks); container-started servers die with the session and can only
+  compile docs inside the worktree — run 5175 from an OOD terminal.
+- Next: browser checklist #26; then P2 (paragraph in-place editing →
+  md byte splice + recompile) and the caret-continuity problem it needs.

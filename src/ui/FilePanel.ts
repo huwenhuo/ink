@@ -113,8 +113,15 @@ export class FilePanel {
       this.render();
       return;
     }
+    this.openDir(dir);
+  }
+
+  /** Expand (and fetch if needed). dblclick lands here after the second
+   * click already collapsed again — net effect: stays open, Explorer-like. */
+  private openDir(dir: string): void {
     this.expanded.add(dir);
-    if (!(this.cache.get(dir) instanceof Object && 'dirs' in (this.cache.get(dir) as DirListing))) {
+    const cached = this.cache.get(dir);
+    if (!cached || cached instanceof Error) {
       void this.ensure(dir).then(() => this.render());
     }
     this.render();
@@ -143,6 +150,7 @@ export class FilePanel {
       const open = this.expanded.has(full);
       const row = this.row('fp-row dir', depth, `${open ? '▾' : '▸'} ${d}`);
       row.addEventListener('click', () => this.toggleDir(full));
+      row.addEventListener('dblclick', () => this.openDir(full));
       into.append(row);
       if (open) this.renderDir(into, full, depth + 1);
     }

@@ -1,6 +1,7 @@
 import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '../../core/doc/FileLink';
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
+import { PagePreview, type PageImgData, type ParaData } from './PagePreview';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
 import { anchorOf, listAnchors, reanchorFigure, stripPlacement } from './mdAnchors';
@@ -36,8 +37,22 @@ export interface DocModuleDeps {
   onMode: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
   /** toolbar element the open-doc tab strip renders into */
   tabHost: HTMLElement;
+  /** open any server file in its own editor (figure click → SVG editor) */
+  openPath: (path: string) => void;
   /** last tab closed — leave doc mode */
   onEmpty?: () => void;
+}
+
+/** join a md-relative image path onto a directory, collapsing ./ and ../ */
+function resolveRel(dir: string, rel: string): string {
+  if (rel.startsWith('/')) return rel;
+  const out: string[] = [];
+  for (const s of `${dir}/${rel}`.split('/')) {
+    if (!s || s === '.') continue;
+    if (s === '..') out.pop();
+    else out.push(s);
+  }
+  return `/${out.join('/')}`;
 }
 
 /** One opened document: the buffer as last seen by the tab bar, so an
@@ -65,6 +80,8 @@ interface CompileResponse {
   errors?: string;
   out?: string;
   figures?: FigurePlacement[];
+  paras?: ParaData[];
+  pageImgs?: PageImgData[];
 }
 
 interface FitResponse {
@@ -94,6 +111,10 @@ export class DocModule {
   private splitEl!: HTMLElement;
   private renderBtn: HTMLButtonElement | null = null;
   private iframe: HTMLIFrameElement;
+  private pageView: PagePreview;
+  private viewBtn: HTMLButtonElement;
+  /** interactive page view (default) vs the native PDF iframe */
+  private pageMode = localStorage.getItem('ink.doc.pageView') !== '0';
   private errBox: HTMLDivElement;
   private fitBox: HTMLDivElement;
   private dirtyMark: HTMLSpanElement;
@@ -224,13 +245,22 @@ export class DocModule {
     prev.className = 'doc-prev';
     this.iframe = document.createElement('iframe');
     this.iframe.className = 'doc-pdf';
+    this.pageView = new PagePreview((p) => this.pickPara(p));
+    this.viewBtn = document.createElement('button');
+    this.viewBtn.type = 'button';
+    this.viewBtn.className = 'pv-toggle';
+    this.viewBtn.addEventListener('click', () => {
+      this.pageMode = !this.pageMode;
+      localStorage.setItem('ink.doc.pageView', this.pageMode ? '1' : '0');
+      this.applyView();
+    });
     this.errBox = document.createElement('div');
     this.errBox.className = 'doc-err';
     this.errBox.hidden = true;
     this.fitBox = document.createElement('div');
     this.fitBox.className = 'doc-fit';
     this.fitBox.hidden = true;
-    prev.append(this.iframe, this.errBox, this.fitBox);
+    prev.append(this.iframe, this.pageView.element, this.errBox, this.fitBox, this.viewBtn);
 
     const split = document.createElement('div');
     this.root.append(src, split, prev);
@@ -272,6 +302,8 @@ export class DocModule {
       this.setDirty(false);
       this.lastPages = 0;
       this.figPages.clear();
+      this.pageView.clear();
+      this.applyView();
     } else if (!this.dirty) {
       this.editor.value = text;
       this.savedText = text;
@@ -997,7 +1029,10 @@ time (relative to this doc; never edited on disk).
       const j = (await r.json()) as CompileResponse;
       if (j.ok && to === 'pdf' && j.out) {
         this.errBox.hidden = true;
-        this.iframe.src = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${Date.now()}`;
+        const token = Date.now();
+        this.iframe.src = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${token}`;
+        this.pageView.setData(j.pageImgs, j.paras, token);
+        this.applyView();
         this.lastPages = j.pages ?? 0;
         this.figPages = new Map((j.figures ?? []).map((f) => [f.label, f]));
         if (!this.placeBox.hidden) this.renderPlace();
@@ -1025,6 +1060,50 @@ time (relative to this doc; never edited on disk).
   }
 
   // ---- chrome -------------------------------------------------------------
+
+  /** interactive pages when we have them and the user wants them; else PDF */
+  private applyView(): void {
+    const usePages = this.pageMode && this.pageView.ready;
+    this.iframe.hidden = usePages;
+    this.pageView.element.hidden = !usePages;
+    this.viewBtn.textContent = usePages ? 'PDF' : 'Page';
+    this.viewBtn.title = usePages
+      ? 'switch to the native PDF viewer (text selection, search)'
+      : 'switch to the interactive page view (click a paragraph to jump to its source)';
+    this.viewBtn.hidden = !this.pageView.ready;
+  }
+
+  /** P1: a paragraph on the page was clicked — select its md source.
+   *  Figures instead open their image file (Word-like: click figure → figure);
+   *  non-editable targets (.pdf/.png) still fall back to the md line. */
+  private pickPara(p: ParaData): void {
+    if (this.dirty) {
+      this.deps.status('buffer changed since the last Render — click Render, then try again');
+      this.renderBtn?.classList.add('stale');
+      return;
+    }
+    if (p.kind === 'figure' && p.src) {
+      const mdPath = this.link instanceof ServerFileLink ? this.link.path : '';
+      if (mdPath) {
+        const abs = resolveRel(mdPath.slice(0, mdPath.lastIndexOf('/')), p.src);
+        if (/\.svg$/i.test(p.src)) {
+          this.deps.openPath(abs);
+          return;
+        }
+        if (/\.(png|jpe?g|gif|webp|pdf)$/i.test(p.src)) {
+          window.open(`${apiUrl('file')}?path=${encodeURIComponent(abs)}`, '_blank');
+          return;
+        }
+        // unknown type: fall through to the md line
+      }
+    }
+    const a = listAnchors(this.editor.value)[p.i];
+    if (!a || a.start !== p.start || a.end !== p.end) {
+      this.deps.status('this paragraph no longer matches the compiled page — Render to refresh');
+      return;
+    }
+    this.editor.selectRange(a.start, a.end);
+  }
 
   private setLink(link: FileLink | null): void {
     this.watcher?.stop();

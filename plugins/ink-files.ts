@@ -53,6 +53,7 @@ const MIME: Record<string, string> = {
   '.md': 'text/markdown; charset=utf-8',
   '.bib': 'application/x-bibtex; charset=utf-8',
   '.pdf': 'application/pdf',
+  '.png': 'image/png',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -329,8 +330,11 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       res.end('not found');
     }
   } catch (err) {
+    // JSON, always: the API clients parse the body even on failure (a
+    // compile 500 must say WHY, not crash the client's r.json())
     res.statusCode = 500;
-    res.end(String(err));
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: false, errors: String(err) }));
   }
 }
 

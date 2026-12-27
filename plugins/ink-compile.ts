@@ -20,6 +20,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { expandIncludes } from './ink-include';
+import { locateParas, type ParaLoc, type PdfLine } from './ink-paras';
 import { parseStyle } from './ink-style';
 import type { StyleResult } from './ink-style';
 
@@ -45,6 +46,12 @@ export interface CompileResult {
   out?: string;
   /** pdf compiles only: page + rect per labeled figure */
   figures?: FigurePlacement[];
+  /** pdf compiles only (P1 page editing): md block → rendered page rects,
+   *  offsets into the buffer as SENT by the client (pre-include-expansion) */
+  paras?: ParaLoc[];
+  /** pdf compiles only: rasterized page PNGs (.ink-build, zoom 2) with the
+   *  page size in pt (the client maps rect-pt onto the image as %) */
+  pageImgs?: { path: string; w: number; h: number }[];
 }
 
 function tool(envVar: string, fallback: string): string {
@@ -84,6 +91,22 @@ function templatesDir(): string {
   return join(process.cwd(), 'templates');
 }
 
+// rasterize every page to PNG at `zoom` (pymupdf writes PNG natively);
+// argv[2] carries a {p} page-number slot; prints [{"w","h"}] page sizes in pt
+const PAGES_PY = `
+import json
+import sys
+import pymupdf
+doc = pymupdf.open(sys.argv[1])
+zoom = float(sys.argv[3])
+dims = []
+for i, pg in enumerate(doc):
+    pix = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+    pix.save(sys.argv[2].replace("{p}", str(i + 1)))
+    dims.append({"w": pg.rect.width, "h": pg.rect.height})
+print(json.dumps(dims))
+`;
+
 async function pageCount(pdf: string): Promise<number | undefined> {
   try {
     const { stdout } = await run(
@@ -116,9 +139,12 @@ export function compileDoc(path: string, mdText: string, to: DocTarget, final = 
   const prev = inflight.get(key) ?? Promise.resolve({ ok: true } as CompileResult);
   const next = prev.then(() => doCompile(path, mdText, to, final), () => doCompile(path, mdText, to, final));
   inflight.set(key, next);
-  void next.finally(() => {
+  // .catch on the finally-chained promise: it rejects with the same error as
+  // `next`, and an unhandled rejection there would kill the whole server
+  // (the middleware's own catch does see `next` and answers 500).
+  next.finally(() => {
     if (inflight.get(key) === next) inflight.delete(key);
-  });
+  }).catch(() => {});
   return next;
 }
 
@@ -130,6 +156,9 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
   const tmpTyp = join(docDir, `.ink-${stem}.typ`);
   const buildDir = join(docDir, '.ink-build');
   const tdir = templatesDir();
+  // the buffer AS SENT by the client: P1 paragraph offsets must live in this
+  // space (the editor's), not the include-expanded one
+  const srcMd = mdText;
   try {
     // expand !INCLUDE[...] against the doc's folder; same roots as the file
     // API (repo cwd + INK_FILE_ROOTS) — duplicated small check to avoid a
@@ -417,7 +446,30 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       await copyFile(outPdf, join(outDir, `${stem}.pdf`));
     }
 
-    return { ok: true, pages: await pageCount(outPdf), out: outPdf, figures };
+    // P1 page editing: paragraph rects (probe + text match) and page PNGs
+    // for the interactive preview. Best-effort — the PDF preview works fine
+    // without them, so any failure here just omits the fields.
+    let paras: ParaLoc[] | undefined;
+    let pageImgs: { path: string; w: number; h: number }[] | undefined;
+    try {
+      const { stdout } = await run(
+        pythonBin(),
+        ['-I', join(process.cwd(), 'scripts', 'ink_figloc.py'), outPdf, '--lines'],
+        { timeout: 20_000 },
+      );
+      paras = locateParas(srcMd, JSON.parse(stdout) as PdfLine[], figures ?? []);
+      const { stdout: pOut } = await run(
+        pythonBin(),
+        ['-I', '-c', PAGES_PY, outPdf, join(buildDir, `${stem}-p{p}.png`), '2'],
+        { timeout: TIMEOUT_MS },
+      );
+      const dims = JSON.parse(pOut) as { w: number; h: number }[];
+      pageImgs = dims.map((d, i) => ({ path: join(buildDir, `${stem}-p${i + 1}.png`), w: d.w, h: d.h }));
+    } catch {
+      /* interactive preview is extra */
+    }
+
+    return { ok: true, pages: await pageCount(outPdf), out: outPdf, figures, paras, pageImgs };
   } finally {
     await rm(tmpMd, { force: true }).catch(() => {});
     await rm(tmpTyp, { force: true }).catch(() => {});

@@ -95,8 +95,13 @@ binary-searches the anchor-paragraph split, lua emits part1 + overlay
 splits cached in `.ink-build/*.wrapcache.json`, never in the md
 (~10 s cold, ~1 s warm; `// ink-wrap-band` marker skips impossible
 probes). Known limits in `2026-12-25_layout-mode.md` (side-wrap cells
-absorb anchors; bands don't reflow preceding text). Deferred:
-drag-on-preview. Next:
+absorb anchors; bands don't reflow preceding text). P1 page editing
+shipped on `pageedit` branch (2026-12-27, see LAB_NOTEBOOK): interactive
+page images (pymupdf raster + `ink_figloc.py --lines` probe + pure
+matcher `plugins/ink-paras.ts` — pandoc has no sourcepos, typst SVG is
+outlines) with hover highlight + click-paragraph→select-source; PDF/page
+toggle remembered; clicks refused while dirty. Next rung: P2 in-place
+paragraph editing (md byte splice). Deferred: drag-on-preview. Next:
 browser-test doc mode (checklist #21–23), node-insert/delete + snapping,
 M4 images, M5 export + publish, M6 refs service.
 See the milestone list in `2026-12-23_design.md`.

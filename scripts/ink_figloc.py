@@ -11,6 +11,12 @@ image's page + rect.
 Usage: python -I ink_figloc.py <pdf> <manifest.json> [wrap=<label>]
 Prints JSON: [{"label","page","x","y","w","h"}] (page is 1-based).
 
+Usage: python -I ink_figloc.py <pdf> --lines
+Prints JSON: [{"page","x","y","w","h","t"}] — every rendered TEXT LINE with
+its rect in pt (page 1-based). The P1 page-edit matcher (plugins/ink-paras.ts)
+matches these back against markdown blocks to map paragraphs to page rects.
+Lines, not blocks: PyMuPDF merges a heading with the paragraph under it.
+
 With wrap=<label>, also print (instead of the list) one object adding the
 L2b solver's verification signals for that figure:
   overlap — any text block (other than the figure's own caption) inside
@@ -27,8 +33,33 @@ import sys
 import pymupdf
 
 
+def dump_lines(doc: pymupdf.Document) -> None:
+    out = []
+    for i, pg in enumerate(doc):
+        for blk in pg.get_text("dict")["blocks"]:
+            if blk.get("type") != 0:
+                continue
+            for ln in blk.get("lines", []):
+                text = "".join(s["text"] for s in ln["spans"])
+                if not text.strip():
+                    continue
+                x0, y0, x1, y1 = ln["bbox"]
+                out.append({
+                    "page": i + 1,
+                    "x": round(x0, 1),
+                    "y": round(y0, 1),
+                    "w": round(x1 - x0, 1),
+                    "h": round(y1 - y0, 1),
+                    "t": text,
+                })
+    print(json.dumps(out))
+
+
 def main() -> None:
     doc = pymupdf.open(sys.argv[1])
+    if len(sys.argv) > 2 and sys.argv[2] == "--lines":
+        dump_lines(doc)
+        return
     entries = json.load(open(sys.argv[2]))
     want_wrap = None
     for a in sys.argv[3:]:
