@@ -57,6 +57,25 @@ body {
 #toolbar button:hover { background: #464b53; }
 #toolbar button:active { background: var(--accent); color: #fff; }
 
+/* second row: current-mode tools (svg); doc mode's .doc-toolbar sits at
+   this same level inside its pane */
+#mode-bar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 10px;
+  background: var(--chrome-bg);
+  border-bottom: 1px solid var(--chrome-border);
+  user-select: none;
+}
+#mode-bar[hidden] { display: none; } /* author display:flex beats UA [hidden] without this */
+#mode-bar button {
+  font: inherit; color: var(--chrome-fg); background: #3a3e45;
+  border: 1px solid #464b53; border-radius: 5px; padding: 3px 10px; cursor: pointer;
+}
+#mode-bar button:hover { background: #464b53; }
+#mode-bar button:active { background: var(--accent); color: #fff; }
+/* file actions ride the right edge so the tabs never shift between modes */
+#btn-open-path { margin-left: auto; }
+
 #zoom-label { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .sep { width: 1px; height: 18px; background: var(--chrome-border); margin: 0 2px; }

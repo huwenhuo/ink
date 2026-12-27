@@ -11,35 +11,39 @@
   </head>
   <body>
     <div id="app">
+      <!-- top strip: permanent. mode switches + tabs pinned left, file
+           actions right-aligned — nothing mode-dependent can shift the tabs -->
       <header id="toolbar">
         <span class="brand">Ink</span>
-        <!-- data-modes: which editing contexts show this control (App.applyMode) -->
-        <button id="btn-open" type="button" data-modes="svg empty">Open SVG</button>
-        <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
-        <button id="btn-open-path" type="button" data-modes="svg empty doc refs" title="Open a file on the server by absolute path; watches it for changes">Open path…</button>
-        <button id="btn-files" type="button" data-modes="svg empty doc refs style" title="File panel (\)">📁</button>
-        <button id="btn-open-local" type="button" data-modes="svg empty" title="Open a local file with live reload (Chrome/Edge)" hidden>Open local…</button>
-        <button id="btn-save" type="button" data-modes="svg doc style" title="Save (Ctrl+S)">Save</button>
-        <button id="btn-close" type="button" data-modes="svg doc refs style" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
-        <button id="btn-text" type="button" data-modes="svg" title="Add text / panel letters: click where it should start">T</button>
-        <button id="btn-rect" type="button" data-modes="svg" title="Draw rectangle (drag; Shift = square)">▭</button>
-        <button id="btn-ellipse" type="button" data-modes="svg" title="Draw ellipse (drag; Shift = circle)">◯</button>
-        <button id="btn-line" type="button" data-modes="svg" title="Draw line (drag; Shift = 45° steps)">╱</button>
-        <button id="btn-nodes" type="button" data-modes="svg" title="Edit path nodes of the selected path (N)">N</button>
-        <button id="btn-recover" type="button" data-modes="svg" title="Convert outline-text paths (PDF imports) into editable &lt;text&gt; — double-click results to fix typos">A⇝</button>
-        <button id="btn-tiff" type="button" data-modes="svg" title="Rasterize the open SVG at 300 dpi TIFF (journal submission) — saved next to the file">TIFF</button>
-        <button id="btn-doc" type="button" data-modes="svg empty doc refs" title="New markdown document (Nature-style, live PDF preview)">¶</button>
-        <button id="btn-refs" type="button" data-modes="svg empty doc refs" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
+        <button id="btn-doc" type="button" data-modes="svg doc refs" title="New markdown document (Nature-style, live PDF preview)">¶</button>
+        <button id="btn-refs" type="button" data-modes="svg doc refs" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
         <!-- unified switcher: the open figure (App.renderSvgTab) + open markdown
              docs (DocModule.renderTabs); persistent across all editing modes -->
-        <span id="svg-tab" class="doc-tabs" data-modes="svg doc refs style"></span>
-        <span id="doc-tabs" class="doc-tabs" data-modes="svg doc refs style"></span>
-        <span class="sep" data-modes="svg"></span>
-        <button id="btn-zoom-out" type="button" data-modes="svg" title="Zoom out (-)">−</button>
-        <span id="zoom-label" data-modes="svg">100%</span>
-        <button id="btn-zoom-in" type="button" data-modes="svg" title="Zoom in (+)">+</button>
-        <button id="btn-fit" type="button" data-modes="svg" title="Zoom to fit (0)">Fit</button>
+        <span id="svg-tab" class="doc-tabs"></span>
+        <span id="doc-tabs" class="doc-tabs"></span>
+        <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
+        <button id="btn-open-path" type="button" data-modes="svg empty doc refs style" title="Open a file on the server by absolute path; watches it for changes">Open path…</button>
+        <button id="btn-files" type="button" data-modes="svg empty doc refs style" title="File panel (\)">📁</button>
+        <button id="btn-save" type="button" data-modes="svg doc style" title="Save (Ctrl+S)">Save</button>
+        <button id="btn-close" type="button" data-modes="svg doc refs style" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
       </header>
+      <!-- second row: the current mode's tools (svg here; doc mode carries its
+           own .doc-toolbar inside the pane, at this same level) -->
+      <div id="mode-bar" data-modes="svg">
+        <button id="btn-text" type="button" title="Add text / panel letters: click where it should start">T</button>
+        <button id="btn-rect" type="button" title="Draw rectangle (drag; Shift = square)">▭</button>
+        <button id="btn-ellipse" type="button" title="Draw ellipse (drag; Shift = circle)">◯</button>
+        <button id="btn-line" type="button" title="Draw line (drag; Shift = 45° steps)">╱</button>
+        <button id="btn-nodes" type="button" title="Edit path nodes of the selected path (N)">N</button>
+        <button id="btn-recover" type="button" title="Convert outline-text paths (PDF imports) into editable &lt;text&gt; — double-click results to fix typos">A⇝</button>
+        <button id="btn-tiff" type="button" title="Rasterize the open SVG at 300 dpi TIFF (journal submission) — saved next to the file">TIFF</button>
+        <span class="sep"></span>
+        <button id="btn-open-local" type="button" title="Open a local file with live reload (Chrome/Edge)" hidden>Open local…</button>
+        <button id="btn-zoom-out" type="button" title="Zoom out (-)">−</button>
+        <span id="zoom-label">100%</span>
+        <button id="btn-zoom-in" type="button" title="Zoom in (+)">+</button>
+        <button id="btn-fit" type="button" title="Zoom to fit (0)">Fit</button>
+      </div>
       <div id="workspace">
         <aside id="file-panel"></aside>
         <aside id="tree-panel"></aside>

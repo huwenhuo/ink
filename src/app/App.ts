@@ -418,8 +418,8 @@ export class App {
   /** Show only the toolbar controls whose data-modes include the context. */
   private applyMode(): void {
     const mode = this.computeMode();
-    for (const el of document.querySelectorAll<HTMLElement>('#toolbar [data-modes]')) {
-      if (el.id === 'btn-open-local') continue; // stays feature-gated (hidden attr)
+    const chrome = document.querySelectorAll<HTMLElement>('#toolbar [data-modes], #mode-bar');
+    for (const el of chrome) {
       el.hidden = !(el.dataset.modes ?? '').split(' ').includes(mode);
     }
     this.hint.style.display = mode === 'empty' ? 'flex' : 'none'; // start screen
@@ -698,7 +698,6 @@ export class App {
   }
 
   private wireToolbar(): void {
-    document.getElementById('btn-open')!.addEventListener('click', () => this.fileInput.click());
     this.fileInput.addEventListener('change', () => {
       const file = this.fileInput.files?.[0];
       if (file) void this.readFile(file);
@@ -733,7 +732,7 @@ export class App {
     document.getElementById('btn-files')!.addEventListener('click', () => this.toggleFiles());
     document.getElementById('btn-refs')!.addEventListener('click', () => void this.toggleRefs());
     // start-screen cards (empty state)
-    document.getElementById('start-svg')!.addEventListener('click', () => document.getElementById('btn-open')!.click());
+    document.getElementById('start-svg')!.addEventListener('click', () => this.fileInput.click());
     document.getElementById('start-doc')!.addEventListener('click', () => void this.docs.newDoc());
     document.getElementById('start-slides')!.addEventListener('click', () => void this.docs.newDoc('slides'));
     document.getElementById('start-refs')!.addEventListener('click', () => void this.toggleRefs());
