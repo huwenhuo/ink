@@ -10,6 +10,7 @@ import {
   bibDisplayTitle,
   citeKeys,
   frontmatterField,
+  paperUrl,
   parseBib,
   resolveBibPath,
   type BibEntry,
@@ -674,6 +675,7 @@ time (relative to this doc; never edited on disk).
       title.textContent = e ? bibDisplayTitle(e) : '⚠ not in library';
       row.append(who, title);
       row.title = `@${key} — click to jump`;
+      if (e) this.addPaperLink(row, e);
       row.addEventListener('click', () => this.jumpToKey(key));
       this.refsBox.append(row);
     }
@@ -688,6 +690,7 @@ time (relative to this doc; never edited on disk).
         row.className = 'doc-ref-row unused';
         row.textContent = `${bibDisplayAuthor(e)}${e.fields.year ? ` (${e.fields.year})` : ''} — ${bibDisplayTitle(e)}`;
         row.title = `click to insert [@${e.key}] at the caret`;
+        this.addPaperLink(row, e);
         row.addEventListener('click', () => {
           this.insertAtCursor(`[@${e.key}]`);
           this.renderRefs();
@@ -696,6 +699,22 @@ time (relative to this doc; never edited on disk).
       }
       this.refsBox.append(det);
     }
+  }
+
+  /** Corner ↗ that opens the paper (DOI / PubMed / Scholar) — the row's
+   *  own click (jump / insert) stays untouched. */
+  private addPaperLink(row: HTMLElement, e: BibEntry): void {
+    const link = paperUrl(e);
+    if (!link) return;
+    const a = document.createElement('a');
+    a.className = 'doc-ref-open';
+    a.textContent = '↗';
+    a.href = link;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.title = 'open the paper to check it';
+    a.addEventListener('click', (ev) => ev.stopPropagation());
+    row.append(a);
   }
 
   private jumpToKey(key: string): void {

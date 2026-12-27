@@ -504,9 +504,15 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 }
 .doc-refs b { color: #e6e8ec; display: block; margin-bottom: 6px; }
 .doc-ref-row {
-  display: flex; flex-direction: column; gap: 1px; padding: 5px 6px;
+  position: relative;
+  display: flex; flex-direction: column; gap: 1px; padding: 5px 22px 5px 6px;
   border-radius: 4px; cursor: pointer; border-bottom: 1px solid #2c3036;
 }
+.doc-ref-open {
+  position: absolute; right: 7px; top: 5px;
+  color: #7aa2ff; text-decoration: none; opacity: 0.65; font-size: 12px;
+}
+.doc-ref-open:hover { opacity: 1; }
 .doc-ref-row:hover { background: #3a4048; }
 .doc-ref-row b { color: #9fd08f; margin: 0; font-size: 12px; }
 .doc-ref-row span { color: #a8adb5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
