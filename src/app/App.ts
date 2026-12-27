@@ -91,7 +91,8 @@ export class App {
 
     this.hint = document.getElementById('empty-hint')!;
     this.zoomLabel = document.getElementById('zoom-label')!;
-    this.docName = document.getElementById('doc-name')!;
+    // name store only — the tab strip (svg-tab + doc-tabs) is the display
+    this.docName = document.createElement('span');
     this.svgTabHost = document.getElementById('svg-tab')!;
     this.statusText = document.getElementById('status-text')!;
     this.fileInput = document.getElementById('file-input') as HTMLInputElement;
