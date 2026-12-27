@@ -701,3 +701,38 @@ canonical tm/refs/library.bib + keywords tags; import = DOI + PubMed
 - Follow-up (same day): tabs moved into the main toolbar right after 📚
   as compact chips (doc-mode only via data-modes) — reclaims the
   full-width row above the editor. `cb15a9b`.
+
+Afternoon session (same day), continuing the entry:
+
+- Style pane gets vim (`ff084c5`) — the stylesheet editor was plain
+  CodeMirror; now same `vim()` + status-bar mode reporting as the doc
+  editor.
+- Node-editor chain fix (`46a1a1a`): double-click reassembly of
+  shattered PDF polylines stopped at junctions where 3+ same-stroke
+  segments meet — spider-plot arms sharing the center no longer chain
+  together. Select + N remains the no-gather path.
+- Unified tab strip: the open figure joins the doc tabs (App-owned
+  figure tab, ● dirty dot from a new svgDirty flag) and the strip is
+  persistent in svg/doc/refs/style modes (`51060f1`, `eb9aa91`).
+  Clicking a doc tab from refs/style leaves those modes (style sheet
+  auto-saved). Guard-rails: closing a background tab no longer re-enters
+  doc mode; stale editors can't overwrite stashed tab text.
+- Toolbar redesign (`29b0fcf`, `97cc7b1`, `641f9e5`): top strip is now
+  permanent chrome (Ink · Open path… 📁 Save ✕ · ¶ 📚 · tabs); svg tools
+  + zoom moved to a second-row `#mode-bar` at doc-toolbar height; the
+  stale top-right filename label is gone (docName is a detached store);
+  Open SVG button removed (Open path…/📁/drag cover it).
+- Ink Clipper (`af5e909`): Chrome MV3 extension (extension/, zip served
+  at /ink-clipper.zip) + POST ink-api/refs/clip. One click on any
+  paper page → doi.org BibTeX (or PMID fallback via esummary) appended
+  to inkwell/refs/library.bib tagged `keywords = {to-read}`; dedupes by
+  key or DOI. Learns the Ink base URL from any /node/<host>/5174 tab —
+  survives node changes with zero config. Verified live: fresh DOI,
+  dup, PMID-only record (test entries removed after).
+- Open the paper (`5bd13e8`, `64e947c`): paperUrl() resolver
+  (DOI → PMID → url field → Scholar search) wired as ↗ links in the 📚
+  rows + detail pane, the Cite panel, and the doc-mode used-refs
+  sidebar — check a paper before trusting the citation.
+- Gate green throughout (175 tests). ~30 commits unpushed, awaiting an
+  explicit push request. Next: browser checklist for the new chrome;
+  clipper feedback after real use; deferred drag-on-preview unchanged.
