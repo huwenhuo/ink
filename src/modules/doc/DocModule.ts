@@ -255,11 +255,13 @@ export class DocModule {
   /** Open (or reload) a markdown document. */
   enter(name: string, text: string, link: FileLink | null): void {
     const same = this.active && this.link === link;
+    // stash BEFORE this.name/this.link change — stash() reads both to find
+    // and update the outgoing tab's record
+    if (!same) this.stash();
     this.root.style.display = 'flex';
     this.deps.onActiveChanged(true);
     this.name = name;
     if (!same) {
-      this.stash(); // keep the previous tab's unsaved edits
       this.setLink(link);
       this.editor.value = text;
       this.savedText = text;
