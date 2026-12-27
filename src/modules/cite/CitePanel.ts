@@ -7,7 +7,7 @@
  * setEntries() contract, not this panel.
  */
 
-import { bibDisplayAuthor, bibDisplayTitle, type BibEntry } from './parseBib';
+import { bibDisplayAuthor, bibDisplayTitle, paperUrl, type BibEntry } from './parseBib';
 
 export class CitePanel {
   private root: HTMLDivElement;
@@ -114,6 +114,19 @@ export class CitePanel {
       const key = document.createElement('i');
       key.textContent = `@${e.key}`;
       row.append(who, title, key);
+      const link = paperUrl(e);
+      if (link) {
+        const a = document.createElement('a');
+        a.className = 'cite-open';
+        a.textContent = '↗';
+        a.href = link;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.title = 'open the paper (DOI / PubMed / Scholar)';
+        a.addEventListener('mousedown', (ev) => ev.stopPropagation());
+        a.addEventListener('click', (ev) => ev.stopPropagation());
+        row.append(a);
+      }
       // mousedown+preventDefault: the textarea must not blur-eaten the click
       row.addEventListener('mousedown', (ev) => {
         ev.preventDefault();

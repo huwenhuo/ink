@@ -8,7 +8,14 @@
 
 import { apiUrl, apiRoots, FileWatcher, ServerFileLink } from '../../core/doc/FileLink';
 import { appendEntry, editEntry, removeEntry, uniqueKey } from '../cite/bibEdit';
-import { bibDisplayAuthor, bibDisplayTitle, parseBib, tagList, type BibEntry } from '../cite/parseBib';
+import {
+  bibDisplayAuthor,
+  bibDisplayTitle,
+  paperUrl,
+  parseBib,
+  tagList,
+  type BibEntry,
+} from '../cite/parseBib';
 
 export interface RefsModuleDeps {
   host: HTMLElement; // #stage-host
@@ -291,6 +298,16 @@ export class RefsModule {
       const who = el('span', 'refs-who', bibDisplayAuthor(e) || e.key);
       const title = el('span', 'refs-title', bibDisplayTitle(e));
       row.append(yr, who, title);
+      const link = paperUrl(e);
+      if (link) {
+        const a = el('a', 'refs-open', '↗');
+        a.href = link;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.title = 'open the paper (DOI / PubMed / Scholar)';
+        a.addEventListener('click', (ev) => ev.stopPropagation());
+        row.append(a);
+      }
       const tags = tagList(e);
       if (tags.length > 0) row.append(el('i', 'refs-tags', tags.join(' · ')));
       row.addEventListener('click', () => {
@@ -357,6 +374,8 @@ export class RefsModule {
         if (newKey && newKey !== e.key) next.__key = newKey; // handled below via recreate
         this.applyEdit(e, next);
       });
+      const link = paperUrl(e);
+      if (link) mkBtn('Open paper ↗', () => window.open(link, '_blank', 'noopener'));
       mkBtn(`Copy [@${e.key}]`, () => void navigator.clipboard?.writeText(`[@${e.key}]`));
       mkBtn('Delete', () => this.removeSelected(e), true);
     } else {

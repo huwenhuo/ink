@@ -169,3 +169,24 @@ export function bibDisplayAuthor(e: BibEntry): string {
   const comma = first.indexOf(',');
   return comma >= 0 ? first.slice(0, comma).trim() : first.split(/\s+/).slice(-1)[0];
 }
+
+/**
+ * Where this record lives on the web: DOI → PMID (field or `pmid<id>`
+ * clipper key) → url field → Google Scholar title/author search.
+ * Empty string when there is nothing to search for.
+ */
+export function paperUrl(e: BibEntry): string {
+  const doi = (e.fields.doi ?? '')
+    .replace(/[{}]/g, '')
+    .trim()
+    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+  if (doi) return `https://doi.org/${doi}`;
+  const pm = (e.fields.pmid ?? '').replace(/[{}]/g, '').trim();
+  if (/^\d{4,10}$/.test(pm)) return `https://pubmed.ncbi.nlm.nih.gov/${pm}/`;
+  const clip = /^pmid(\d+)$/i.exec(e.key);
+  if (clip) return `https://pubmed.ncbi.nlm.nih.gov/${clip[1]}/`;
+  const url = (e.fields.url ?? '').replace(/[{}]/g, '').trim();
+  if (/^https?:\/\/\S+$/.test(url)) return url;
+  const q = `${bibDisplayTitle(e)} ${e.fields.author ?? ''}`.replace(/\s+/g, ' ').trim();
+  return q ? `https://scholar.google.com/scholar?q=${encodeURIComponent(q)}` : '';
+}
