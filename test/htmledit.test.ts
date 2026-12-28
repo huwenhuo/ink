@@ -123,6 +123,33 @@ describe('HtmlEdit blocks', () => {
     expect(splices[0]![2]).toBe('# Heading one renamed');
   });
 
+  it('floats a side-placed figure (inline braces)', () => {
+    const md = MD.replace('{width=50%}', '{#fig:a width=40% placement=right}');
+    const he = new HtmlEdit({ onSplice: () => {}, imgSrc: noImg });
+    he.render(md);
+    const fig = he.element.querySelector('.he-figure') as HTMLElement;
+    expect(fig.style.float).toBe('right');
+    expect(fig.style.width).toBe('40%');
+  });
+
+  it('floats per the .style resolver when braces are silent', () => {
+    const he = new HtmlEdit({
+      onSplice: () => {},
+      imgSrc: noImg,
+      figStyle: (label) => (label === 'fig:a' ? { at: 'top-right', width: '12cm' } : {}),
+    });
+    he.render(MD.replace('{width=50%}', '{#fig:a}'));
+    const fig = he.element.querySelector('.he-figure') as HTMLElement;
+    expect(fig.style.float).toBe('right');
+    expect(fig.style.width).toBe('454px'); // 12 cm at 96 dpi
+  });
+
+  it('leaves unplaced figures full-width', () => {
+    const { he } = makeEdit();
+    const fig = he.element.querySelector('.he-figure') as HTMLElement;
+    expect(fig.style.float).toBe('');
+  });
+
   it('Enter-created divs serialize back as newlines', () => {
     const { he, splices } = makeEdit();
     const p = he.element.querySelector('.he-para') as HTMLElement;

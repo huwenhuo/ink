@@ -272,6 +272,17 @@ export class DocModule {
         const dir = p.slice(0, p.lastIndexOf('/'));
         return `${apiUrl('file')}?path=${encodeURIComponent(resolveRel(dir, rel))}`;
       },
+      // the Edit view floats figures per the same .style rules the Place
+      // panel writes (inline braces still win inside HtmlEdit)
+      figStyle: (label) => {
+        const st = parseStyle(this.stylePane.current);
+        const one = label ? st.objectLayouts[label] : undefined;
+        return {
+          width: one?.width ?? st.figureDefaults.width,
+          at: one?.at ?? st.figureDefaults.placement,
+          wrap: one?.wrap,
+        };
+      },
     });
     this.viewSeg = document.createElement('div');
     this.viewSeg.className = 'pv-seg';

@@ -16,11 +16,20 @@ import { listAnchors } from './mdAnchors';
  * an edit to one paragraph never reformats its markup in the git diff.
  */
 
+/** .style-derived placement for a figure (label null = document defaults) */
+export interface FigStyle {
+  width?: string;
+  at?: string;
+  wrap?: boolean;
+}
+
 export interface HtmlEditDeps {
   /** replace md[start,end) with newMd in the buffer (DocModule owns it) */
   onSplice: (start: number, end: number, newMd: string) => void;
   /** md-relative image path → loadable URL ('' when unresolvable) */
   imgSrc: (rel: string) => string;
+  /** stylesheet rules for a figure; inline braces still win over these */
+  figStyle?: (label: string | null) => FigStyle;
 }
 
 interface Block {
@@ -34,6 +43,18 @@ interface Block {
 }
 
 const IMG_RE = /^!\[([^\]]*)\]\(([^)\s]+)([^)]*)\)(\{[^}]*\})?/;
+
+/** md/style widths (42%, 12cm, 3.5in…) → CSS px/% the page column honors */
+function cssWidth(w: string | undefined): string | undefined {
+  if (!w) return undefined;
+  if (/%$/.test(w)) return w;
+  const n = parseFloat(w);
+  if (!Number.isFinite(n)) return undefined;
+  const perPx: Record<string, number> = { cm: 1 / 0.026458, mm: 1 / 0.0026458, in: 96, pt: 96 / 72, px: 1 };
+  const unit = w.slice(String(n).length);
+  const f = perPx[unit || 'px'];
+  return f ? `${Math.round(n * f)}px` : undefined;
+}
 
 /** md text (one block's worth) → DOM nodes for the inline subset. */
 export function renderInline(text: string, imgSrc: (rel: string) => string): Node[] {
@@ -353,6 +374,21 @@ export class HtmlEdit {
       const cap = document.createElement('figcaption');
       cap.append(...renderInline(capText, this.deps.imgSrc));
       fig.append(cap);
+    }
+    // Word-style wrap: a side placement (inline braces > figure#label >
+    // defaults) floats the figure so following paragraphs thread beside it.
+    // HTML has real floats — typst never did, which is why this view can
+    // show the wrap the print view only approximates with the grid.
+    const braces = m[4] ?? '';
+    const label = /#([\w:.-]+)/.exec(braces)?.[1];
+    const inlineAt = /(?:placement|position|pos)=([\w-]+)/.exec(braces)?.[1];
+    const fs = this.deps.figStyle?.(label ?? null) ?? {};
+    const at = inlineAt ?? fs.at ?? '';
+    const side = /\bleft\b/.test(at) ? 'left' : /\bright\b/.test(at) ? 'right' : '';
+    if (side) {
+      wrap.style.float = side;
+      wrap.style.width = cssWidth(/width=([\w.%]+)/.exec(braces)?.[1] ?? fs.width) ?? '40%';
+      wrap.style.margin = side === 'right' ? '2px 0 12px 18px' : '2px 18px 12px 0';
     }
     wrap.append(fig);
     const rest = lines.slice(1).join('\n').trim();
