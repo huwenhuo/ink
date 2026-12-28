@@ -144,10 +144,12 @@ describe('HtmlEdit blocks', () => {
     expect(fig.style.width).toBe('454px'); // 12 cm at 96 dpi
   });
 
-  it('leaves unplaced figures full-width', () => {
+  it('renders an unplaced figure at its declared width, not floated', () => {
     const { he } = makeEdit();
     const fig = he.element.querySelector('.he-figure') as HTMLElement;
     expect(fig.style.float).toBe('');
+    expect(fig.style.width).toBe('50%'); // MD says {width=50%}
+    expect(fig.classList.contains('he-figw')).toBe(true);
   });
 
   it('Enter-created divs serialize back as newlines', () => {

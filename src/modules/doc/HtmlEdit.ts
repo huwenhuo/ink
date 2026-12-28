@@ -385,10 +385,17 @@ export class HtmlEdit {
     const fs = this.deps.figStyle?.(label ?? null) ?? {};
     const at = inlineAt ?? fs.at ?? '';
     const side = /\bleft\b/.test(at) ? 'left' : /\bright\b/.test(at) ? 'right' : '';
+    // typst renders a sized figure at exactly that width — honor it here
+    // too, or figures fall back to their intrinsic size and look small
+    const widthCss = cssWidth(/width=([\w.%]+)/.exec(braces)?.[1] ?? fs.width);
     if (side) {
       wrap.style.float = side;
-      wrap.style.width = cssWidth(/width=([\w.%]+)/.exec(braces)?.[1] ?? fs.width) ?? '40%';
+      wrap.style.width = widthCss ?? '40%';
       wrap.style.margin = side === 'right' ? '2px 0 12px 18px' : '2px 18px 12px 0';
+      wrap.classList.add('he-figw');
+    } else if (widthCss) {
+      wrap.style.width = widthCss;
+      wrap.classList.add('he-figw');
     }
     wrap.append(fig);
     const rest = lines.slice(1).join('\n').trim();
