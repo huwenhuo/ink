@@ -2,6 +2,7 @@ import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '..
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { PagePreview, type PageImgData, type ParaData } from './PagePreview';
+import { HtmlEdit } from './HtmlEdit';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
 import { anchorOf, listAnchors, reanchorFigure, stripPlacement } from './mdAnchors';
@@ -41,6 +42,13 @@ export interface DocModuleDeps {
   openPath: (path: string) => void;
   /** last tab closed — leave doc mode */
   onEmpty?: () => void;
+}
+
+/** remembered preview surface; migrates the old boolean pageView setting */
+function loadView(): 'pages' | 'pdf' | 'edit' {
+  const v = localStorage.getItem('ink.doc.view');
+  if (v === 'pages' || v === 'pdf' || v === 'edit') return v;
+  return localStorage.getItem('ink.doc.pageView') === '0' ? 'pdf' : 'pages';
 }
 
 /** join a md-relative image path onto a directory, collapsing ./ and ../ */
@@ -112,9 +120,10 @@ export class DocModule {
   private renderBtn: HTMLButtonElement | null = null;
   private iframe: HTMLIFrameElement;
   private pageView: PagePreview;
-  private viewBtn: HTMLButtonElement;
-  /** interactive page view (default) vs the native PDF iframe */
-  private pageMode = localStorage.getItem('ink.doc.pageView') !== '0';
+  private htmlEdit: HtmlEdit;
+  private viewSeg: HTMLDivElement;
+  /** which preview surface is showing: page images | native PDF | editable HTML */
+  private view: 'pages' | 'pdf' | 'edit' = loadView();
   private errBox: HTMLDivElement;
   private fitBox: HTMLDivElement;
   private pendingBox: HTMLDivElement; // "Rendering x.md…" while a fresh doc compiles
@@ -249,14 +258,35 @@ export class DocModule {
     this.iframe = document.createElement('iframe');
     this.iframe.className = 'doc-pdf';
     this.pageView = new PagePreview((p) => this.pickPara(p));
-    this.viewBtn = document.createElement('button');
-    this.viewBtn.type = 'button';
-    this.viewBtn.className = 'pv-toggle';
-    this.viewBtn.addEventListener('click', () => {
-      this.pageMode = !this.pageMode;
-      localStorage.setItem('ink.doc.pageView', this.pageMode ? '1' : '0');
-      this.applyView();
+    this.htmlEdit = new HtmlEdit({
+      onSplice: (start, end, newMd) => {
+        const v = this.editor.value;
+        if (v.slice(start, end) === newMd) return;
+        this.editor.value = v.slice(0, start) + newMd + v.slice(end);
+        this.onEdit();
+      },
+      imgSrc: (rel) => {
+        if (/^(https?:|data:)/.test(rel)) return rel;
+        const p = this.link instanceof ServerFileLink ? this.link.path : '';
+        if (!p) return '';
+        const dir = p.slice(0, p.lastIndexOf('/'));
+        return `${apiUrl('file')}?path=${encodeURIComponent(resolveRel(dir, rel))}`;
+      },
     });
+    this.viewSeg = document.createElement('div');
+    this.viewSeg.className = 'pv-seg';
+    const seg = (v: 'pages' | 'pdf' | 'edit', label: string, title: string): void => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.title = title;
+      b.dataset.v = v;
+      b.addEventListener('click', () => this.setView(v));
+      this.viewSeg.append(b);
+    };
+    seg('pages', 'Page', 'interactive page images (click a paragraph to jump to its source)');
+    seg('pdf', 'PDF', 'native PDF viewer (text selection, search)');
+    seg('edit', 'Edit', 'edit paragraphs right on the page — writes markdown back into the source');
     this.errBox = document.createElement('div');
     this.errBox.className = 'doc-err';
     this.errBox.hidden = true;
@@ -266,7 +296,15 @@ export class DocModule {
     this.pendingBox = document.createElement('div');
     this.pendingBox.className = 'pv-pending';
     this.pendingBox.hidden = true;
-    prev.append(this.iframe, this.pageView.element, this.errBox, this.fitBox, this.pendingBox, this.viewBtn);
+    prev.append(
+      this.iframe,
+      this.pageView.element,
+      this.htmlEdit.element,
+      this.errBox,
+      this.fitBox,
+      this.pendingBox,
+      this.viewSeg,
+    );
 
     const split = document.createElement('div');
     this.root.append(src, split, prev);
@@ -310,6 +348,7 @@ export class DocModule {
       this.lastSyncedPara = -1;
       this.figPages.clear();
       this.pageView.clear();
+      this.htmlEdit.render(text); // keep the Edit surface honest even when hidden
       // the old doc's render must not linger: blank it and say what's coming
       this.iframe.src = 'about:blank';
       this.errBox.hidden = true;
@@ -319,6 +358,7 @@ export class DocModule {
     } else if (!this.dirty) {
       this.editor.value = text;
       this.savedText = text;
+      this.htmlEdit.render(text);
     } else {
       this.deps.status(`${name} changed on disk, but you have unsaved edits — Ctrl+S to overwrite, or reload to discard`);
     }
@@ -993,6 +1033,9 @@ time (relative to this doc; never edited on disk).
     this.setDirty(this.editor.value !== this.savedText);
     this.renderBtn?.classList.add('stale');
     this.updateRefOptions();
+    // keep the HTML edit view in step with source-pane typing (HtmlEdit
+    // defers if the caret is inside a block, so this never fights the user)
+    if (this.view === 'edit') this.htmlEdit.syncSoon(this.editor.value);
   }
 
   /** Labels the `#…` completion offers: every `{#fig:x}`/`{#sec:x}`/… in
@@ -1077,22 +1120,40 @@ time (relative to this doc; never edited on disk).
 
   // ---- chrome -------------------------------------------------------------
 
-  /** interactive pages when we have them and the user wants them; else PDF */
-  private applyView(): void {
-    const usePages = this.pageMode && this.pageView.ready;
-    this.iframe.hidden = usePages;
-    this.pageView.element.hidden = !usePages;
-    this.viewBtn.textContent = usePages ? 'PDF' : 'Page';
-    this.viewBtn.title = usePages
-      ? 'switch to the native PDF viewer (text selection, search)'
-      : 'switch to the interactive page view (click a paragraph to jump to its source)';
-    this.viewBtn.hidden = !this.pageView.ready;
+  /** Pick a preview surface; Edit re-renders the HTML page from the buffer. */
+  private setView(v: 'pages' | 'pdf' | 'edit'): void {
+    this.view = v;
+    localStorage.setItem('ink.doc.view', v);
+    if (v === 'edit') this.htmlEdit.render(this.editor.value);
+    this.applyView();
   }
 
-  /** Editor → page: clicking/typing in the md scrolls the page view to the
-   *  block under the cursor (only when the interactive pages are showing;
-   *  the native PDF iframe can't be scrolled from here). */
+  /** page images when we have them and the user wants them; Edit needs no
+   *  compile (it renders from the buffer); everything else falls to the PDF */
+  private applyView(): void {
+    const edit = this.view === 'edit';
+    const pages = this.view === 'pages' && this.pageView.ready;
+    this.htmlEdit.element.hidden = !edit;
+    this.pageView.element.hidden = !pages;
+    this.iframe.hidden = edit || pages;
+    if (edit) this.pendingBox.hidden = true; // "Rendering…" would cover a live surface
+    for (const b of Array.from(this.viewSeg.children)) {
+      (b as HTMLElement).classList.toggle('on', (b as HTMLElement).dataset.v === this.view);
+    }
+  }
+
+  /** Editor → preview: clicking/typing in the md scrolls the showing
+   *  surface (HTML edit view or interactive pages) to the block under the
+   *  cursor; the native PDF iframe can't be scrolled from here. */
   private syncPreviewToCursor(): void {
+    if (!this.htmlEdit.element.hidden) {
+      const i = this.htmlEdit.blockIndexAt(this.editor.selectionStart);
+      if (i >= 0 && i !== this.lastSyncedPara) {
+        this.lastSyncedPara = i;
+        this.htmlEdit.scrollToBlock(i);
+      }
+      return;
+    }
     if (this.pageView.element.hidden || !this.pageView.ready) return;
     const i = this.pageView.paraIndexAt(this.editor.selectionStart);
     // scroll only when the block under the cursor changes — keeps typing calm
@@ -1154,6 +1215,7 @@ time (relative to this doc; never edited on disk).
       this.editor.value = text;
       this.savedText = text;
       this.setDirty(false);
+      this.htmlEdit.render(text);
       void this.compile('pdf');
       this.deps.status(`Reloaded ${this.name} (changed on disk)`);
     } catch {
