@@ -787,3 +787,35 @@ Evening session (same day, `pageedit` branch/worktree), continuing the entry:
   our IR, typst demoted to print/export; staged so the typst page images
   stay the authoritative print view. Next: scaffold the HTML editing view
   for paragraphs/headings/figures on a fresh branch.
+
+# 2026-12-28 – Route B stage 1: the Edit view (editable HTML page)
+- Pushed `main` to GitHub (`d080997..89c1acf`) — first push of this line of
+  work; done as a `devel` batch job (the container can't write the shared
+  `.git`; the job authenticates with the user's own SSH key).
+- **Route B stage 1 shipped** on `pageedit` (99037fb): a third preview
+  surface, **Edit** — a contenteditable HTML page rendered from our own
+  read of the markdown (blocks via `listAnchors`, inline subset: strong/em/
+  code/links/images/`[@cites]`/`$math$`/`{#labels}`; everything else stays
+  literal text). Typing in a block splices markdown straight back into the
+  source buffer on blur; later blocks' offsets shift by the delta (no
+  re-render, so Tab moves through the page). Figures render as images with
+  captions, not editable yet.
+- New `src/modules/doc/HtmlEdit.ts` (pure `renderInline`/`serializeInline`
+  + the component); round-trip rule pinned by `test/htmledit.test.ts`
+  (22 tests): serialize(render(x)) === x for the subset, so editing one
+  paragraph never reformats its markup in the git diff.
+- The two-state Page/PDF toggle became a segmented **Page / PDF / Edit**
+  control (`ink.doc.view`, old boolean migrated). Edit needs no compile —
+  it renders from the buffer, so it's instant even before the first Render.
+  Source-pane typing syncs into the Edit view with a focus-aware debounce
+  (never rebuilds while the caret is inside a block).
+- Editor→surface sync now covers Edit too (clicking md scrolls the page
+  column to that block).
+- 207 tests green (the 9 jsdom errors in `completion.test.ts` are
+  pre-existing CodeMirror-in-jsdom noise, reproducible without this work).
+- Known stage-1 limits: no pagination (typst pages stay the print view);
+  figures/captions not editable; raw spans (cites/math) round-trip but
+  editing inside them edits the raw text; unknown constructs pass through
+  as literal text.
+- Next: browser-test the Edit view on the live server, then stage 2 —
+  figure/caption editing + a `.style`-driven look for the page column.
