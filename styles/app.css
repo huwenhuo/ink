@@ -388,7 +388,7 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .he-h2 { font-size: 1.25em; font-weight: 700; margin-top: 1em; }
 .he-h3 { font-size: 1.08em; font-weight: 700; }
 .he-h4, .he-h5, .he-h6 { font-weight: 700; }
-.he-figure { margin: 0.9em 0; text-align: center; }
+.he-figure { margin: 0.9em 0; text-align: left; } /* typst-style: figure + caption hug the left margin */
 .he-figure img { max-width: 100%; height: auto; }
 /* sized figure (braces or .style width): the image fills its box, like typst */
 .he-figure.he-figw img { width: 100%; }
