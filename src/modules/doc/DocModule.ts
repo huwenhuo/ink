@@ -581,7 +581,7 @@ time (relative to this doc; never edited on disk).
 
   async save(): Promise<void> {
     if (!this.link) {
-      this.deps.status('No file link — use Open path… to open the .md from the server');
+      this.deps.status('No file link — open the .md from the 📁 panel');
       return;
     }
     try {
@@ -624,7 +624,7 @@ time (relative to this doc; never edited on disk).
   /** Knob loop on the server; shows an Apply/Dismiss proposal on success. */
   async fitTo(pages: number): Promise<void> {
     if (!(this.link instanceof ServerFileLink)) {
-      this.deps.status('fit needs a server file (Open path…)');
+      this.deps.status('fit needs a server file (open from the 📁 panel)');
       return;
     }
     this.deps.status(`fitting to ${pages} pages — compiling…`);
@@ -682,7 +682,7 @@ time (relative to this doc; never edited on disk).
 
   async bundleDoc(): Promise<void> {
     if (!(this.link instanceof ServerFileLink)) {
-      this.deps.status('bundle needs a server file (Open path…)');
+      this.deps.status('bundle needs a server file (open from the 📁 panel)');
       return;
     }
     this.deps.status('bundling…');
@@ -1028,7 +1028,7 @@ time (relative to this doc; never edited on disk).
   private async compile(to: 'pdf' | 'docx' | 'pptx', final = false): Promise<void> {
     if (!(this.link instanceof ServerFileLink)) {
       this.pendingBox.hidden = true;
-      this.deps.status(`${this.name} — preview needs a server file (Open path…)`);
+      this.deps.status(`${this.name} — preview needs a server file (open from the 📁 panel)`);
       return;
     }
     if (this.compiling) {

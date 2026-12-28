@@ -600,7 +600,7 @@ export class App {
       a.download = this.doc.fileName || 'figure.svg';
       a.click();
       URL.revokeObjectURL(url);
-      this.setStatus('Downloaded (no file link — use Open path… or Open local… for live reload)');
+      this.setStatus('Downloaded (no file link — open from the 📁 panel for live reload)');
       return;
     }
     try {
@@ -617,7 +617,7 @@ export class App {
   /** TIFF button: rasterize the open (server-side) SVG at 300 dpi. */
   private async exportTiff(): Promise<void> {
     if (!(this.link instanceof ServerFileLink) || !/\.svg$/i.test(this.link.path)) {
-      this.setStatus('TIFF export needs an SVG opened from the server (Open path…)');
+      this.setStatus('TIFF export needs an SVG opened from the server (📁 panel)');
       return;
     }
     this.setStatus(`rasterizing ${this.link.label} at 300 dpi…`);
@@ -701,9 +701,6 @@ export class App {
       const file = this.fileInput.files?.[0];
       if (file) void this.readFile(file);
       this.fileInput.value = '';
-    });
-    document.getElementById('btn-open-path')!.addEventListener('click', () => {
-      void this.browser.open(this.lastDir || undefined);
     });
     document.getElementById('btn-open-local')!.addEventListener('click', () => void this.openLocal());
     document.getElementById('btn-save')!.addEventListener('click', () => void this.save());
