@@ -379,6 +379,11 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   padding: 56px 60px 72px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
   font: 11pt/1.55 Georgia, 'Yale 2024', serif; }
 .he-page::after { content: ''; display: table; clear: both; } /* contain floated figures */
+.he-page + .he-page { margin-top: 16px; }
+.he-pgnum { clear: both; margin-top: 14px; text-align: center; color: #b9c0ca;
+  font: 10px ui-monospace, monospace; letter-spacing: 0.04em; }
+.he-pgnum[data-stale="1"] { color: #d8a24a; }
+.he-pgnum[data-stale="1"]::after { content: " · stale — Render to refresh"; }
 .he-fm { width: min(100%, 760px); margin: 0 auto 10px; padding: 0 8px; color: #b9c0ca;
   font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
 .he-block { margin: 0 0 0.75em; border-radius: 3px; outline: 1px solid transparent; }

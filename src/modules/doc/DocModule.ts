@@ -2,7 +2,7 @@ import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '..
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { PagePreview, type PageImgData, type ParaData } from './PagePreview';
-import { HtmlEdit } from './HtmlEdit';
+import { HtmlEdit, type RenderOpts } from './HtmlEdit';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
 import { anchorOf, listAnchors, reanchorFigure, stripPlacement } from './mdAnchors';
@@ -124,6 +124,11 @@ export class DocModule {
   private viewSeg: HTMLDivElement;
   /** which preview surface is showing: page images | native PDF | editable HTML */
   private view: 'pages' | 'pdf' | 'edit' = loadView();
+  /** last compile's block→page map + count, so the Edit view can show breaks */
+  private pageByBlock?: Map<number, number>;
+  private pageCount = 0;
+  /** the buffer text the last compile ran on (page-break staleness) */
+  private compiledText = '';
   private errBox: HTMLDivElement;
   private fitBox: HTMLDivElement;
   private pendingBox: HTMLDivElement; // "Rendering x.md…" while a fresh doc compiles
@@ -272,17 +277,9 @@ export class DocModule {
         const dir = p.slice(0, p.lastIndexOf('/'));
         return `${apiUrl('file')}?path=${encodeURIComponent(resolveRel(dir, rel))}`;
       },
-      // the Edit view floats figures per the same .style rules the Place
-      // panel writes (inline braces still win inside HtmlEdit)
-      figStyle: (label) => {
-        const st = parseStyle(this.stylePane.current);
-        const one = label ? st.objectLayouts[label] : undefined;
-        return {
-          width: one?.width ?? st.figureDefaults.width,
-          at: one?.at ?? st.figureDefaults.placement,
-          wrap: one?.wrap,
-        };
-      },
+      // the Edit view renders fonts/sizes/placement from the same .style the
+      // typst backend consumes (one source, two renderers)
+      style: () => parseStyle(this.stylePane.current),
     });
     this.viewSeg = document.createElement('div');
     this.viewSeg.className = 'pv-seg';
@@ -359,7 +356,11 @@ export class DocModule {
       this.lastSyncedPara = -1;
       this.figPages.clear();
       this.pageView.clear();
-      this.htmlEdit.render(text); // keep the Edit surface honest even when hidden
+      // page breaks belong to the old doc's last compile — drop them
+      this.pageByBlock = undefined;
+      this.pageCount = 0;
+      this.compiledText = '';
+      this.htmlEdit.render(text, this.editOpts()); // honest even while hidden
       // the old doc's render must not linger: blank it and say what's coming
       this.iframe.src = 'about:blank';
       this.errBox.hidden = true;
@@ -369,7 +370,7 @@ export class DocModule {
     } else if (!this.dirty) {
       this.editor.value = text;
       this.savedText = text;
-      this.htmlEdit.render(text);
+      this.htmlEdit.render(text, this.editOpts());
     } else {
       this.deps.status(`${name} changed on disk, but you have unsaved edits — Ctrl+S to overwrite, or reload to discard`);
     }
@@ -1046,7 +1047,7 @@ time (relative to this doc; never edited on disk).
     this.updateRefOptions();
     // keep the HTML edit view in step with source-pane typing (HtmlEdit
     // defers if the caret is inside a block, so this never fights the user)
-    if (this.view === 'edit') this.htmlEdit.syncSoon(this.editor.value);
+    if (this.view === 'edit') this.htmlEdit.syncSoon(this.editor.value, this.editOpts());
   }
 
   /** Labels the `#…` completion offers: every `{#fig:x}`/`{#sec:x}`/… in
@@ -1090,9 +1091,10 @@ time (relative to this doc; never edited on disk).
       return;
     }
     this.compiling = true;
+    const text = this.editor.value;
     try {
       const q = `compile?path=${encodeURIComponent(this.link.path)}&to=${to}${final ? '&final=1' : ''}`;
-      const r = await fetch(apiUrl(q), { method: 'POST', body: this.editor.value });
+      const r = await fetch(apiUrl(q), { method: 'POST', body: text });
       const j = (await r.json()) as CompileResponse;
       if (j.ok && to === 'pdf' && j.out) {
         this.errBox.hidden = true;
@@ -1103,6 +1105,13 @@ time (relative to this doc; never edited on disk).
         this.applyView();
         this.lastPages = j.pages ?? 0;
         this.figPages = new Map((j.figures ?? []).map((f) => [f.label, f]));
+        // remember where each block landed so the Edit view can show breaks
+        this.compiledText = text;
+        this.pageCount = j.pageImgs?.length ?? 0;
+        this.pageByBlock = new Map(
+          (j.paras ?? []).map((p) => [p.i, Math.min(...p.rects.map((r2) => r2.page), 99)]),
+        );
+        if (this.view === 'edit') this.htmlEdit.syncSoon(text, this.editOpts());
         if (!this.placeBox.hidden) this.renderPlace();
         this.renderBtn?.classList.remove('stale');
         this.updateTitle();
@@ -1135,8 +1144,17 @@ time (relative to this doc; never edited on disk).
   private setView(v: 'pages' | 'pdf' | 'edit'): void {
     this.view = v;
     localStorage.setItem('ink.doc.view', v);
-    if (v === 'edit') this.htmlEdit.render(this.editor.value);
+    if (v === 'edit') this.htmlEdit.render(this.editor.value, this.editOpts());
     this.applyView();
+  }
+
+  /** page-break options for the Edit view, from the last compile */
+  private editOpts(): RenderOpts {
+    return {
+      pages: this.pageByBlock,
+      pageCount: this.pageCount,
+      stale: this.editor.value !== this.compiledText,
+    };
   }
 
   /** page images when we have them and the user wants them; Edit needs no
@@ -1226,7 +1244,7 @@ time (relative to this doc; never edited on disk).
       this.editor.value = text;
       this.savedText = text;
       this.setDirty(false);
-      this.htmlEdit.render(text);
+      this.htmlEdit.render(text, this.editOpts());
       void this.compile('pdf');
       this.deps.status(`Reloaded ${this.name} (changed on disk)`);
     } catch {

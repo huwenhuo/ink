@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { HtmlEdit, renderInline, serializeInline } from '../src/modules/doc/HtmlEdit';
+import { HtmlEdit, buildCss, renderInline, serializeInline } from '../src/modules/doc/HtmlEdit';
 
 const noImg = (): string => '';
 
@@ -132,11 +132,11 @@ describe('HtmlEdit blocks', () => {
     expect(fig.style.width).toBe('40%');
   });
 
-  it('floats per the .style resolver when braces are silent', () => {
+  it('floats per the .style figure#label rule when braces are silent', () => {
     const he = new HtmlEdit({
       onSplice: () => {},
       imgSrc: noImg,
-      figStyle: (label) => (label === 'fig:a' ? { at: 'top-right', width: '12cm' } : {}),
+      style: () => ({ objectLayouts: { 'fig:a': { at: 'top-right', width: '12cm' } } }),
     });
     he.render(MD.replace('{width=50%}', '{#fig:a}'));
     const fig = he.element.querySelector('.he-figure') as HTMLElement;
@@ -163,5 +163,55 @@ describe('HtmlEdit blocks', () => {
     p.append(d1, d2);
     commit(p);
     expect(splices[0]![2]).toBe('first line\nsecond line');
+  });
+});
+
+describe('buildCss (.style → scoped CSS)', () => {
+  it('maps text size/font and page paper to the page column', () => {
+    const css = buildCss({
+      styles: { text: { size: '10pt', font: 'Yale 2024' } },
+      page: { size: 'a4', margin: '1in, 0.8in' },
+    });
+    expect(css).toContain('.he-page {');
+    expect(css).toContain('font-size: 10pt');
+    expect(css).toContain('font-family: "Yale 2024", Georgia, serif');
+    expect(css).toContain('width: min(100%, 794px)'); // A4
+    expect(css).toContain('padding: 96px 77px'); // 1in y, 0.8in x
+  });
+
+  it('merges heading base with the level override', () => {
+    const css = buildCss({
+      styles: { heading: { font: 'Yale 2024' }, 'heading.level-2': { size: '13pt' } },
+    });
+    expect(css).toContain('.doc-edit .he-h2 { font-size: 13pt; font-family: "Yale 2024", Georgia, serif }');
+  });
+
+  it('is empty-safe with no style', () => {
+    expect(buildCss({})).toContain('.he-page {');
+  });
+});
+
+describe('page breaks', () => {
+  it('splits blocks across page columns and stamps footers', () => {
+    const he = new HtmlEdit({ onSplice: () => {}, imgSrc: noImg });
+    // heading+para on page 1, figure+para spill to page 2
+    he.render(MD, { pages: new Map([[0, 1], [1, 1], [2, 2], [3, 2]]), pageCount: 2 });
+    const pages = he.element.querySelectorAll('.he-page');
+    expect(pages.length).toBe(2);
+    const nums = Array.from(he.element.querySelectorAll('.he-pgnum')).map((n) => n.textContent);
+    expect(nums).toEqual(['page 1 / 2', 'page 2 / 2']);
+  });
+
+  it('marks footers stale when the buffer moved past the compile', () => {
+    const he = new HtmlEdit({ onSplice: () => {}, imgSrc: noImg });
+    he.render(MD, { pages: new Map([[0, 1], [1, 2]]), pageCount: 2, stale: true });
+    const foot = he.element.querySelector('.he-pgnum') as HTMLElement;
+    expect(foot.dataset.stale).toBe('1');
+  });
+
+  it('stays one continuous column with no page data', () => {
+    const { he } = makeEdit();
+    expect(he.element.querySelectorAll('.he-page').length).toBe(1);
+    expect(he.element.querySelector('.he-pgnum')).toBeNull();
   });
 });

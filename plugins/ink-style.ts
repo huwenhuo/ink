@@ -25,6 +25,15 @@ export interface StyleRule {
   end: number;
 }
 
+/** text-ish properties as written (for the HTML edit view's CSS) */
+export interface TextStyleProps {
+  size?: string;
+  font?: string;
+  color?: string;
+  bold?: boolean;
+  style?: string;
+}
+
 export interface StyleResult {
   ok: boolean;
   /** typst rules to prepend to the compiled document (set before show) */
@@ -32,6 +41,11 @@ export interface StyleResult {
   figureDefaults: { width?: string; placement?: string };
   /** L1 layout mode: per-figure placement keyed by label (case kept) */
   objectLayouts: Record<string, { at?: string; width?: string; wrap?: boolean }>;
+  /** validated text props per normalized selector (`text`, `heading`,
+   *  `heading.level-2`, `caption`, `strong`, `em`, …) — HTML preview side */
+  styles: Record<string, TextStyleProps>;
+  /** validated `page` props (margin normalized to "x, y"; paper name) */
+  page: { margin?: string; size?: string };
   /** source spans per block, for editor highlighting */
   rules: StyleRule[];
   errors: string[];
@@ -72,6 +86,8 @@ export function parseStyle(src: string): StyleResult {
   const shows: string[] = [];
   const figureDefaults: { width?: string; placement?: string } = {};
   const objectLayouts: Record<string, { at?: string; width?: string; wrap?: boolean }> = {};
+  const styles: Record<string, TextStyleProps> = {};
+  const pageProps: { margin?: string; size?: string } = {};
   const rules: StyleRule[] = [];
   const clean = stripComments(src);
 
@@ -143,6 +159,7 @@ export function parseStyle(src: string): StyleResult {
             const parts = value.split(',').map((s) => s.trim());
             // typst: bare length for one value; the pair is the (x, y) dict
             pageArgs.push(parts.length > 1 ? `margin: (x: ${parts[0]}, y: ${parts[1]})` : `margin: ${parts[0]}`);
+            pageProps.margin = parts.length > 1 ? `${parts[0]}, ${parts[1]}` : parts[0]!;
           }
         } else if (key === 'size' || key === 'paper') {
           if (!PAPER_RE.test(value)) bad('want letter, a4, a5, legal or tabloid');
@@ -151,6 +168,7 @@ export function parseStyle(src: string): StyleResult {
             const v = value.toLowerCase();
             const paper = /^(letter|legal|tabloid)$/.test(v) ? `us-${v}` : v;
             pageArgs.push(`paper: "${paper}"`);
+            pageProps.size = v;
           }
         } else bad('page takes margin and size only');
         continue;
@@ -161,20 +179,34 @@ export function parseStyle(src: string): StyleResult {
         bad(`want one of: ${TEXT_PROPS.join(', ')}`);
         continue;
       }
+      const styleProps: TextStyleProps = (styles[selector] ??= {});
       if (key === 'size') {
         if (!SIZE_RE.test(value) || value.endsWith('%')) bad('want a size like 10pt');
-        else textArgs.push(`size: ${value}`);
+        else {
+          textArgs.push(`size: ${value}`);
+          styleProps.size = value;
+        }
       } else if (key === 'font') {
         if (!value) bad('want a font name like "Yale 2024"');
-        else textArgs.push(`font: "${value}"`);
+        else {
+          textArgs.push(`font: "${value}"`);
+          styleProps.font = value;
+        }
       } else if (key === 'color') {
         if (!COLOR_RE.test(value)) bad('want a name or #rrggbb');
-        else textArgs.push(value.startsWith('#') ? `fill: rgb("${value}")` : `fill: ${value}`);
+        else {
+          textArgs.push(value.startsWith('#') ? `fill: rgb("${value}")` : `fill: ${value}`);
+          styleProps.color = value;
+        }
       } else if (key === 'bold') {
         textArgs.push('weight: "bold"');
+        styleProps.bold = true;
       } else if (key === 'style') {
         if (!/^(italic|normal|upright)$/.test(value)) bad('want italic or normal');
-        else textArgs.push(`style: "${value === 'upright' ? 'normal' : value}"`);
+        else {
+          textArgs.push(`style: "${value === 'upright' ? 'normal' : value}"`);
+          styleProps.style = value === 'upright' ? 'normal' : value;
+        }
       }
     }
 
@@ -198,7 +230,7 @@ export function parseStyle(src: string): StyleResult {
   }
 
   const typst = [...sets, ...shows].map((r) => r + '\n').join('');
-  return { ok: errors.length === 0, typst, figureDefaults, objectLayouts, rules, errors };
+  return { ok: errors.length === 0, typst, figureDefaults, objectLayouts, styles, page: pageProps, rules, errors };
 }
 
 /**

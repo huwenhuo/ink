@@ -1,4 +1,5 @@
 import { listAnchors } from './mdAnchors';
+import type { StyleResult, TextStyleProps } from '../../../plugins/ink-style';
 
 /**
  * Route B stage 1: an editable HTML page rendered from our own view of the
@@ -16,11 +17,15 @@ import { listAnchors } from './mdAnchors';
  * an edit to one paragraph never reformats its markup in the git diff.
  */
 
-/** .style-derived placement for a figure (label null = document defaults) */
-export interface FigStyle {
-  width?: string;
-  at?: string;
-  wrap?: boolean;
+/** the slice of a parsed .style the HTML view uses */
+export type HtmlStyle = Partial<Pick<StyleResult, 'styles' | 'page' | 'figureDefaults' | 'objectLayouts'>>;
+
+export interface RenderOpts {
+  /** block index → 1-based page it starts on, from the last compile */
+  pages?: Map<number, number>;
+  pageCount?: number;
+  /** the page boundaries predate the current buffer (edits since compile) */
+  stale?: boolean;
 }
 
 export interface HtmlEditDeps {
@@ -28,8 +33,9 @@ export interface HtmlEditDeps {
   onSplice: (start: number, end: number, newMd: string) => void;
   /** md-relative image path → loadable URL ('' when unresolvable) */
   imgSrc: (rel: string) => string;
-  /** stylesheet rules for a figure; inline braces still win over these */
-  figStyle?: (label: string | null) => FigStyle;
+  /** the document's parsed stylesheet, re-read each render (fonts, sizes,
+   *  page geometry, figure placement); inline braces still win over it */
+  style?: () => HtmlStyle;
 }
 
 interface Block {
@@ -54,6 +60,63 @@ function cssWidth(w: string | undefined): string | undefined {
   const unit = w.slice(String(n).length);
   const f = perPx[unit || 'px'];
   return f ? `${Math.round(n * f)}px` : undefined;
+}
+
+/** paper sizes at 96 dpi: [width, height] px */
+const PAPERS: Record<string, [number, number]> = {
+  letter: [816, 1056],
+  a4: [794, 1123],
+  a5: [550, 777],
+  legal: [816, 1344],
+  tabloid: [1224, 1584],
+};
+
+function lenPx(v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  if (/%$/.test(v) || v === 'auto') return v;
+  return cssWidth(v);
+}
+
+function textCss(p: TextStyleProps | undefined): string {
+  if (!p) return '';
+  const d: string[] = [];
+  if (p.size) d.push(`font-size: ${p.size}`);
+  if (p.font) d.push(`font-family: "${p.font}", Georgia, serif`);
+  if (p.color) d.push(`color: ${p.color}`);
+  if (p.bold) d.push('font-weight: 700');
+  if (p.style === 'italic') d.push('font-style: italic');
+  return d.join('; ');
+}
+
+/** .style rules → scoped CSS for the page column (the HTML twin of the
+ *  typst rules ink-compile prepends — same source, two renderers) */
+export function buildCss(st: HtmlStyle): string {
+  const out: string[] = [];
+  const page: string[] = ['box-sizing: border-box'];
+  const m = st.page?.margin;
+  if (m) {
+    const parts = m.split(',').map((s) => s.trim());
+    const y = lenPx(parts[0]);
+    const x = lenPx(parts[1] ?? parts[0]);
+    if (x && y) page.push(`padding: ${y} ${x}`);
+  }
+  const paper = st.page?.size ? PAPERS[st.page.size] : undefined;
+  if (paper) page.push(`width: min(100%, ${paper[0]}px)`, `min-height: ${paper[1]}px`);
+  const t = textCss(st.styles?.text);
+  if (t) page.push(t);
+  out.push(`.he-page { ${page.join('; ')} }`);
+  for (let lv = 1; lv <= 6; lv++) {
+    const h = { ...(st.styles?.heading ?? {}), ...(st.styles?.[`heading.level-${lv}`] ?? {}) };
+    const d = textCss(h);
+    if (d) out.push(`.doc-edit .he-h${lv} { ${d} }`);
+  }
+  const cap = textCss(st.styles?.caption);
+  if (cap) out.push(`.he-figure figcaption { ${cap} }`);
+  for (const sel of ['strong', 'em'] as const) {
+    const d = textCss(st.styles?.[sel]);
+    if (d) out.push(`.he-page ${sel} { ${d} }`);
+  }
+  return out.join('\n');
 }
 
 /** md text (one block's worth) → DOM nodes for the inline subset. */
@@ -246,6 +309,8 @@ export class HtmlEdit {
   rendered = false;
   private blocks: Block[] = [];
   private timer: number | undefined;
+  private opts: RenderOpts = {};
+  private styleNow: HtmlStyle = {};
 
   constructor(private deps: HtmlEditDeps) {
     this.element = document.createElement('div');
@@ -262,10 +327,16 @@ export class HtmlEdit {
   }
 
   /** Rebuild the whole page from md (doc switch, source-pane edits). */
-  render(md: string): void {
+  render(md: string, opts: RenderOpts = {}): void {
+    this.opts = opts;
     const top = this.element.scrollTop;
     this.element.replaceChildren();
     this.blocks = [];
+    // the .style compiled to scoped CSS — the HTML twin of the typst rules
+    this.styleNow = this.deps.style?.() ?? {};
+    const styleEl = document.createElement('style');
+    styleEl.textContent = buildCss(this.styleNow);
+    this.element.append(styleEl);
     const fm = /^---\r?\n[\s\S]*?\r?\n---/.exec(md);
     if (fm) {
       const d = document.createElement('div');
@@ -273,9 +344,15 @@ export class HtmlEdit {
       d.textContent = `${fm[0]} — frontmatter: edit in the source pane`;
       this.element.append(d);
     }
-    const page = document.createElement('div');
-    page.className = 'he-page';
+    let curPage = 1;
+    let page = this.newPage();
     for (const a of listAnchors(md)) {
+      const startPage = opts.pages?.get(a.index);
+      if (startPage !== undefined && startPage > curPage) {
+        this.closePage(page, curPage, opts);
+        curPage = startPage;
+        page = this.newPage();
+      }
       const raw = md.slice(a.start, a.end);
       const t = raw.trim();
       let el: HTMLElement;
@@ -306,24 +383,24 @@ export class HtmlEdit {
       this.blocks.push({ el, kind, level, start: a.start, end: a.end, text: raw });
       page.append(el);
     }
+    this.closePage(page, curPage, opts);
     if (!this.blocks.length) {
       const d = document.createElement('div');
       d.className = 'he-fm';
       d.textContent = 'nothing to edit yet — the document is empty';
       this.element.append(d);
     }
-    this.element.append(page);
     this.rendered = true;
     this.element.scrollTop = top;
   }
 
   /** Debounced re-render for source-pane typing — never while the caret is
    *  inside a block (that would destroy the selection); retries until free. */
-  syncSoon(md: string): void {
+  syncSoon(md: string, opts?: RenderOpts): void {
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      if (this.element.contains(document.activeElement)) this.syncSoon(md);
-      else this.render(md);
+      if (this.element.contains(document.activeElement)) this.syncSoon(md, opts);
+      else this.render(md, opts ?? this.opts);
     }, 400);
   }
 
@@ -348,6 +425,25 @@ export class HtmlEdit {
   }
 
   // ---- internals -----------------------------------------------------------
+
+  private newPage(): HTMLDivElement {
+    const page = document.createElement('div');
+    page.className = 'he-page';
+    this.element.append(page);
+    return page;
+  }
+
+  /** Close a page column; when we know the compile's page count, stamp a
+   *  footer so the writer sees where typst will actually break the page. */
+  private closePage(page: HTMLDivElement, n: number, opts: RenderOpts): void {
+    if (opts.pages && opts.pageCount && opts.pageCount > 1) {
+      const foot = document.createElement('div');
+      foot.className = 'he-pgnum';
+      foot.textContent = `page ${n} / ${opts.pageCount}`;
+      if (opts.stale) foot.dataset.stale = '1';
+      page.append(foot);
+    }
+  }
 
   private figureEl(t: string): HTMLElement {
     const wrap = document.createElement('div');
@@ -382,12 +478,15 @@ export class HtmlEdit {
     const braces = m[4] ?? '';
     const label = /#([\w:.-]+)/.exec(braces)?.[1];
     const inlineAt = /(?:placement|position|pos)=([\w-]+)/.exec(braces)?.[1];
-    const fs = this.deps.figStyle?.(label ?? null) ?? {};
-    const at = inlineAt ?? fs.at ?? '';
+    const inlineW = /width=([\w.%]+)/.exec(braces)?.[1];
+    // precedence: inline braces > figure#label rule > bare-figure defaults
+    const one = label ? this.styleNow.objectLayouts?.[label] : undefined;
+    const defs = this.styleNow.figureDefaults ?? {};
+    const at = inlineAt ?? one?.at ?? defs.placement ?? '';
     const side = /\bleft\b/.test(at) ? 'left' : /\bright\b/.test(at) ? 'right' : '';
     // typst renders a sized figure at exactly that width — honor it here
     // too, or figures fall back to their intrinsic size and look small
-    const widthCss = cssWidth(/width=([\w.%]+)/.exec(braces)?.[1] ?? fs.width);
+    const widthCss = cssWidth(inlineW ?? one?.width ?? defs.width);
     if (side) {
       wrap.style.float = side;
       wrap.style.width = widthCss ?? '40%';
