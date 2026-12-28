@@ -766,3 +766,24 @@ Evening session (same day, `pageedit` branch/worktree), continuing the entry:
   compile docs inside the worktree — run 5175 from an OOD terminal.
 - Next: browser checklist #26; then P2 (paragraph in-place editing →
   md byte splice + recompile) and the caret-continuity problem it needs.
+
+## Late 2026-12-27 (pageedit worktree, evening) — P1 polish + merge
+- Ran the Ink server as a `day`-partition batch job (outside the agent
+  container): full write access for save-back/caches, survives the session;
+  URL `https://ood-bouchet.ycrc.yale.edu/node/<host>/5173/` (OOD session
+  must be live; CAS login is the first hop).
+- FilePanel: dblclick a folder now **enters** it (roots the tree there);
+  right-click menu (⌂ root here / copy path) + ⌂ button from earlier.
+- Doc preview follows the opened file: switching docs blanks the pane with
+  "Rendering name.md…" instead of showing the previous document's pages.
+- **Editor→page sync**: clicking a paragraph in the md scrolls the page
+  view to that block (`PagePreview.paraIndexAt`/`scrollToPara`, gated on
+  block change so typing stays calm; page view only — the native PDF
+  iframe can't be scrolled from JS).
+- Removed the "Open path…" button — the left panel is the way in; modal
+  FileBrowser stays for the refs picker.
+- Merged `pageedit` → `main` (fast-forward to d52bc71). 185 tests green.
+- Decided: **Route B** for on-page editing — editable HTML surface from
+  our IR, typst demoted to print/export; staged so the typst page images
+  stay the authoritative print view. Next: scaffold the HTML editing view
+  for paragraphs/headings/figures on a fresh branch.
