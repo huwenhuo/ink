@@ -819,3 +819,10 @@ Evening session (same day, `pageedit` branch/worktree), continuing the entry:
   as literal text.
 - Next: browser-test the Edit view on the live server, then stage 2 —
   figure/caption editing + a `.style`-driven look for the page column.
+- Same-session follow-ups (user browser-tested on the live server):
+  side-placed figures float with real text wrap in the Edit view
+  (d8c82c4); declared widths now honored for plain figures, height cap
+  dropped (e9ef978); figures + captions hug the left margin (a3f295c).
+  User verdict: "not as good as I thought, but I will let it go" — the
+  HTML surface is usable for writing, but layout fidelity is its known
+  ceiling; the typst pages stay the authority. Merged to `main` + pushed.
