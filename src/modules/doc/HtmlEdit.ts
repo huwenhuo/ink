@@ -490,7 +490,7 @@ export class HtmlEdit {
     if (side) {
       wrap.style.float = side;
       wrap.style.width = widthCss ?? '40%';
-      wrap.style.margin = side === 'right' ? '2px 0 12px 18px' : '2px 18px 12px 0';
+      wrap.style.margin = side === 'right' ? '0 0 8px 15px' : '0 15px 8px 0';
       wrap.classList.add('he-figw');
     } else if (widthCss) {
       wrap.style.width = widthCss;
