@@ -22,3 +22,6 @@ inkwell
 .ink-server-sbatch.out
 .probe.out
 slurm-*.out
+
+# the clipper bundle, built from extension/ for download over the dev server
+public/ink-clipper.zip

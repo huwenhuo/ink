@@ -1,9 +1,9 @@
 // Ink Clipper background: learns the current Ink base URL from any open
-// tab whose path looks like /node/<host>/5174 (so HPC node changes need no
+// tab whose path looks like /node/<host>/5173 (so HPC node changes need no
 // reconfiguration — just have Ink open once), and clips the active page's
 // DOI/PMID into library.bib via POST ink-api/refs/clip.
 
-const INK_RE = /^(https?:\/\/[^/]+\/node\/[^/]+\/5174)/;
+const INK_RE = /^(https?:\/\/[^/]+\/node\/[^/]+\/(5173|5174))/;
 let inkBase = null;
 chrome.storage.local.get('inkBase').then((o) => {
   if (!inkBase && o.inkBase) inkBase = o.inkBase;

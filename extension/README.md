@@ -14,7 +14,7 @@ it, and the BibTeX record lands in Ink's `library.bib` tagged
 ## How it finds your Ink server
 
 No configuration. Whenever a tab matches
-`https://ood-bouchet.ycrc.yale.edu/node/<any-host>/5174/…` the clipper
+`https://ood-bouchet.ycrc.yale.edu/node/<any-host>/5173/…` the clipper
 remembers it as the Ink URL — so when your session moves to a different
 compute node, just open Ink once (from the new link) and the next clip
 follows automatically. Badge meanings: **↓** clip ready · **✓** saved ·

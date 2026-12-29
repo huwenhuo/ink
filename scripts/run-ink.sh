@@ -24,6 +24,11 @@ module load ycrc-llm 2>/dev/null || echo "note: ycrc-llm not loaded — \$\$ ass
 
 # Roots the /ink-api file bridge may read (Open path…, live reload).
 export INK_FILE_ROOTS="${INK_FILE_ROOTS:-/nfs/roberts/project/pi_das75/wh523:/nfs/roberts/scratch/pi_das75/wh523:/home/$(whoami)/repos}"
+# One canonical library. Without this the clip endpoint (and the 📚 default) fall
+# back to <first INK_FILE_ROOTS>/inkwell/refs/library.bib, which does not exist —
+# and the clipper *creates* what is missing, so the first clip starts a second
+# library nobody reads. In a worktree `inkwell` is a symlink into the checkout.
+export INK_BIB_PATH="${INK_BIB_PATH:-$PWD/inkwell/refs/library.bib}"
 
 [ -d node_modules ] || npm install --no-audit --no-fund
 # INK_SERVE=dev runs the vite dev server on the sources instead of a build:
