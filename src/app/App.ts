@@ -35,6 +35,15 @@ import { FileBrowser } from '../ui/FileBrowser';
 import { FilePanel } from '../ui/FilePanel';
 import { EditPanel } from '../ui/EditPanel';
 import { ElementTree } from '../ui/ElementTree';
+import {
+  LEGACY_KEY,
+  parseSession,
+  RESTORABLE,
+  restorePlan,
+  serializeSession,
+  SESSION_KEY,
+  type Session,
+} from './session';
 
 /** True when the event target is a text entry (input, textarea, CodeMirror). */
 function isInField(t: EventTarget | null): boolean {
@@ -216,26 +225,26 @@ export class App {
       if (cut > 0) this.lastDir = path.slice(0, cut);
       if (/\.bib$/i.test(path)) {
         this.files.setActive(path);
-        void this.refs.openPicked(path);
+        this.openLibrary(path);
         return;
       }
       void this.openByPath(path);
     });
     this.refs.setPicker(() => void this.browser.open(this.lastDir));
     this.files = new FilePanel((path) => {
-      if (/\.bib$/i.test(path)) void this.refs.openPicked(path);
+      if (/\.bib$/i.test(path)) this.openLibrary(path);
       else void this.openByPath(path);
     });
     this.cmdBar = new CommandBar({
       fit: () => this.fit(),
       zoom: (factor) => {
-        const { width, height } = this.stage.stageSize;
+        const { width, height } = this.stage.visibleSize;
         this.viewport.zoomCenter(width, height, factor);
       },
       setZoomPercent: (percent) => {
         const target = percent / 100;
         const factor = target / this.viewport.state.scale;
-        const { width, height } = this.stage.stageSize;
+        const { width, height } = this.stage.visibleSize;
         this.viewport.zoomCenter(width, height, factor);
       },
       undo: () => this.undoRedo(true),
@@ -347,41 +356,103 @@ export class App {
 
     // don't let a tab close with un-saved edits silently
     window.addEventListener('beforeunload', (e) => {
+      this.writeSession(); // the open set, as of the moment the page goes away
       if (this.docs.unsaved || this.refs.unsaved || this.styleView.unsaved) e.preventDefault();
     });
+    // the reliable one on mobile/background-tab discard, where beforeunload skips
+    window.addEventListener('pagehide', () => this.writeSession());
 
     this.applyMode(); // initial toolbar = "empty" until a file opens
-    // ./start.sh FIG.svg appends ?open=/abs/path to the URL; otherwise
-    // restore the last file opened in this browser (JupyterLab-style).
+    // ./start.sh FIG.svg appends ?open=/abs/path to the URL; otherwise put back
+    // what this browser had open (JupyterLab-style).
     const params = new URLSearchParams(window.location.search);
     const autoOpen = params.get('open');
-    const last = localStorage.getItem('ink.lastFile');
-    if (autoOpen && App.RESTORABLE.test(autoOpen)) void this.openByPath(autoOpen);
-    else if (last && App.RESTORABLE.test(last)) {
-      void this.openByPath(last).catch(() => localStorage.removeItem('ink.lastFile'));
-    } else if (last) localStorage.removeItem('ink.lastFile'); // stale chrome file
+    const saved = parseSession(
+      localStorage.getItem(SESSION_KEY),
+      localStorage.getItem(LEGACY_KEY), // the old one-path entry, read once
+    );
+    localStorage.removeItem(LEGACY_KEY);
+    if (autoOpen && RESTORABLE.test(autoOpen)) void this.openByPath(autoOpen);
+    else if (saved) void this.restoreSession(saved);
   }
 
-  openText(name: string, text: string, link: FileLink | null = null): void {
+  /**
+   * Put the strip back after a reload: the markdown tabs first (registered, not
+   * entered — entering compiles), then the figure, then the file that was on
+   * screen, which is what decides the mode we end in.
+   */
+  private async restoreSession(s: Session): Promise<void> {
+    const plan = restorePlan(s);
+    await this.docs.restoreTabs(plan.tabs);
+    if (plan.figure) await this.openByPath(plan.figure);
+    // the text file comes back as a tab, not as the screen — it is a pane that
+    // sits over the others, and a reload should not end on it
+    if (plan.text) await this.openByPath(plan.text, false);
+    await this.openByPath(plan.active);
+  }
+
+  /** The figure on disk, if one is open (an unsaved one has no path). */
+  private get svgPath(): string | null {
+    return this.link instanceof ServerFileLink ? this.link.path : null;
+  }
+
+  /** The `.style`/`.bib` in the text view, if one is up. */
+  private get textPath(): string | null {
+    return this.textLink instanceof ServerFileLink ? this.textLink.path : null;
+  }
+
+  /**
+   * What a reload should bring back, read from the live editors: every tab, the
+   * figure, the library, and whichever of them is on screen.
+   */
+  private sessionState(): Session {
+    const open = [...this.docs.openPaths];
+    for (const p of [this.svgPath, this.refs.path, this.textPath]) if (p) open.push(p);
+    const mode = this.computeMode();
+    const active =
+      mode === 'svg'
+        ? this.svgPath
+        : mode === 'refs'
+          ? this.refs.path
+          : mode === 'style'
+            ? this.textPath
+            : this.docs.activePath;
+    return { open, active: active ?? null };
+  }
+
+  /** Cheap enough to write on every open as well as when the page goes away. */
+  private writeSession(): void {
+    const s = this.sessionState();
+    if (s.open.length === 0) localStorage.removeItem(SESSION_KEY);
+    else localStorage.setItem(SESSION_KEY, serializeSession(s));
+  }
+
+  openText(name: string, text: string, link: FileLink | null = null, show = true): void {
     if (/\.(md|markdown)$/i.test(name)) {
       this.styleWrap.hidden = true;
       this.refs.exit();
       this.docs.enter(name, text, link);
       return;
     }
-    // .style (and .bib outside refs mode): plain text editor, Ctrl+S writes
+    // .style (and .bib outside refs mode): a plain text view *over* whatever is
+    // already open. It must not touch the figure — neither its document (that
+    // labelled the figure's tab "x.style" and then dropped it from the strip)
+    // nor its link (Save would then write the sheet onto the .svg).
     if (/\.(style|bib)$/i.test(name)) {
       if (this.docs.active) this.docs.exit();
       this.refs.exit();
-      this.doc.clear();
-      this.stage.setDocument(null);
-      this.tree.setDocument(null);
+      this.textLink = link;
+      this.textName = name;
       this.styleView.load(name, text);
-      this.styleView.show();
-      this.styleWrap.hidden = false;
-      this.docName.textContent = name;
-      this.setLink(link);
-      this.hint.style.display = 'none';
+      // `show === false`: the file is open — its tab is in the strip — but the
+      // pane stays behind whatever else is on screen
+      if (show) {
+        this.styleView.show();
+        this.styleWrap.hidden = false;
+        this.hint.style.display = 'none';
+      } else {
+        this.styleView.hide();
+      }
       this.applyMode();
       return;
     }
@@ -496,7 +567,7 @@ export class App {
     this.docName.textContent = '';
     this.files.setActive('');
     this.svgDirty = false;
-    localStorage.removeItem('ink.lastFile');
+    this.writeSession(); // one fewer open file from here on
     this.setStatus(this.docs.active || this.refs.active ? 'Figure closed' : 'Closed');
     this.applyMode();
   }
@@ -560,7 +631,7 @@ export class App {
     this.docName.textContent = '';
     this.files.setActive('');
     this.svgDirty = false;
-    localStorage.removeItem('ink.lastFile');
+    this.writeSession(); // one fewer open file from here on
     // drop ?open= so a browser reload doesn't reopen the file
     const params = new URLSearchParams(window.location.search);
     if (params.has('open')) {

@@ -169,8 +169,12 @@ export class RefsModule {
     await this.loadPath(`${roots[0]}/inkwell/refs/library.bib`);
   }
 
+  /** The library on disk, if one has been loaded (session restore reads it). */
+  get path(): string | null {
+    return this.link?.path ?? null;
+  }
+
   private async loadPath(path: string): Promise<void> {
-    localStorage.setItem('ink.lastFile', path); // session restore (also for .bib)
     if (!/\.bib$/i.test(path)) {
       this.deps.status('library must be a .bib file');
       return;
