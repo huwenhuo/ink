@@ -215,12 +215,32 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 
 /* ---- stage ---- */
 
-#stage-host { position: relative; flex: 1; overflow: hidden; min-width: 0; }
+/* The canvas is the scroll port: `#stage` is sized to the figure's on-screen
+   extent (Viewport), so a figure zoomed past the panel gets scrollbars and the
+   thumb is the pan state. The wheel still zooms — scrollbars, space-drag and
+   the keyboard move the view. */
+#stage-host { position: relative; flex: 1; overflow: auto; min-width: 0; scrollbar-color: #8a9099 #42464d; }
+
+/* macOS (and Firefox) auto-hide an unstyled overlay scrollbar until you hover
+   the edge, which makes it useless as a way to move the view — it reads as
+   "there is nothing there". Naming the parts is what forces it to stay drawn,
+   and 13 px is what makes it catchable with a trackpad pointer. */
+#stage-host::-webkit-scrollbar { width: 13px; height: 13px; }
+#stage-host::-webkit-scrollbar-track { background: #42464d; }
+#stage-host::-webkit-scrollbar-thumb {
+  background: #8a9099;
+  border: 3px solid #42464d; /* the gap that reads as a floating thumb */
+  border-radius: 8px;
+}
+#stage-host::-webkit-scrollbar-thumb:hover { background: #a7adb5; }
+#stage-host::-webkit-scrollbar-corner { background: #42464d; }
 
 #empty-hint {
   position: absolute; inset: 0; z-index: 0;
   display: flex; align-items: center; justify-content: center;
   color: #c8ccd4;
+  overflow: hidden; /* an `inset: 0` child of the scroll port: a short window
+                       must not turn the start card into scrollable overflow */
 }
 
 /* start screen (empty mode) — App.applyMode shows it only with nothing open */
@@ -254,7 +274,20 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   background: rgba(0, 0, 0, 0.25); border-radius: 4px; padding: 1px 5px;
 }
 
-#stage { position: absolute; inset: 0; z-index: 1; overflow: hidden; touch-action: none; cursor: grab; }
+/* The content box: `Viewport` sizes it to the figure's on-screen extent, and
+   the `min-*` keep a smaller figure filling the port so it stays centred (and
+   a click anywhere in the canvas still hits the stage, not the host). */
+#stage {
+  position: relative; z-index: 1; overflow: hidden; touch-action: none; cursor: grab;
+  min-width: 100%; min-height: 100%;
+  /* every drag here is a gesture (select, move, resize, pan) — dragging across
+     the figure must never highlight its text the way it would on a page */
+  user-select: none;
+}
+/* a pan key (Space / Alt / Cmd) is held: the next drag moves the whole figure.
+   Both rules are #stage + class, so the order here is what makes a drag in
+   progress read as grabbing while the key is still down. */
+#stage.grab-ready { cursor: grab; }
 #stage.panning { cursor: grabbing; }
 
 #doc-wrap { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
@@ -277,6 +310,7 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   overflow: hidden;
   line-height: 1.15;
   box-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
+  user-select: text; /* it hangs off #stage, which is unselectable on purpose */
 }
 
 /* ---- server file browser (modal chrome) ---- */

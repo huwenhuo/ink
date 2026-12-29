@@ -83,10 +83,12 @@ export class App {
   private link: FileLink | null = null;
   private watcher: FileWatcher | null = null;
   private reloading = false;
+  /** Has the current overflow been explained? See `noteOverflow`. */
+  private warnedPan = false;
 
   constructor(host: HTMLElement) {
     this.stage = new Stage(host);
-    this.viewport.attachWrap(this.stage.wrap);
+    this.viewport.attachStage(this.stage);
     this.overlay = new Overlay(this.stage.overlay);
 
     this.hint = document.getElementById('empty-hint')!;
@@ -335,6 +337,7 @@ export class App {
       this.updateZoomLabel();
       this.overlay.drawSelection(this.selection, this.stage);
       this.nodes.sync();
+      this.noteOverflow();
     });
     this.selection.on('change', () => {
       this.nodes.syncSelection();
@@ -397,8 +400,9 @@ export class App {
     this.history.clear();
     this.bboxIndex.invalidate();
     this.tree.setDocument(this.doc.svg);
+    this.viewport.setDocSize(this.doc.sizePx!.widthPx, this.doc.sizePx!.heightPx);
     if (!this.reloading) {
-      const { width, height } = this.stage.stageSize;
+      const { width, height } = this.stage.visibleSize;
       this.viewport.fit(width, height, this.doc.sizePx!.widthPx, this.doc.sizePx!.heightPx);
     }
     this.setLink(link);
@@ -649,7 +653,7 @@ export class App {
 
   fit(): void {
     if (this.doc.isEmpty) return;
-    const { width, height } = this.stage.stageSize;
+    const { width, height } = this.stage.visibleSize;
     this.viewport.fit(width, height, this.doc.sizePx!.widthPx, this.doc.sizePx!.heightPx);
   }
 
@@ -753,11 +757,11 @@ export class App {
     document.getElementById('start-refs')!.addEventListener('click', () => void this.toggleRefs());
     document.getElementById('btn-fit')!.addEventListener('click', () => this.fit());
     document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
-      const { width, height } = this.stage.stageSize;
+      const { width, height } = this.stage.visibleSize;
       this.viewport.zoomCenter(width, height, 1.25);
     });
     document.getElementById('btn-zoom-out')!.addEventListener('click', () => {
-      const { width, height } = this.stage.stageSize;
+      const { width, height } = this.stage.visibleSize;
       this.viewport.zoomCenter(width, height, 1 / 1.25);
     });
   }
@@ -793,8 +797,14 @@ export class App {
         return; // shape tool claims the drag
       }
       if (this.resize.tryStart(e)) return; // handles capture on the stage
-      const wantPan = e.button === 1 || this.tool.spaceDown;
+      // Space and middle-drag always pan. Alt/Cmd pan too, but only off empty
+      // canvas — on an element the press still belongs to the select tool, so
+      // Alt+click keeps meaning "walk up to the group"; there the drag becomes
+      // a pan in pointermove, once the tool has picked but not yet moved.
+      const wantPan =
+        e.button === 1 || this.tool.spaceDown || ((e.altKey || e.metaKey) && !this.tool.hitTest(e));
       if (wantPan) {
+        e.preventDefault(); // no text selection, no native drag of the figure
         panning = true;
         last = { x: e.clientX, y: e.clientY };
         stageEl.classList.add('panning');
@@ -821,6 +831,16 @@ export class App {
       if (panning) {
         this.viewport.pan(e.clientX - last.x, e.clientY - last.y);
         last = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if ((e.altKey || e.metaKey) && this.tool.gesturePending) {
+        // Alt/Cmd started on an element: take the drag over before the tool
+        // crosses its threshold, so it never touches the document and the pick
+        // the press made stands.
+        this.tool.cancelGesture();
+        panning = true;
+        last = { x: e.clientX, y: e.clientY };
+        stageEl.classList.add('panning');
         return;
       }
       this.tool.onPointerMove(e);
@@ -929,6 +949,21 @@ export class App {
 
   private updateZoomLabel(): void {
     this.zoomLabel.textContent = `${Math.round(this.viewport.state.scale * 100)}%`;
+  }
+
+  /**
+   * Once per overflow: the scrollbars are thin and auto-hiding on a trackpad,
+   * so the first zoom past the panel says how to reach the rest of the figure.
+   * Re-armed when it fits again, so the next figure gets told too.
+   */
+  private noteOverflow(): void {
+    if (!this.viewport.overflows) {
+      this.warnedPan = false;
+      return;
+    }
+    if (this.warnedPan || this.computeMode() !== 'svg') return;
+    this.warnedPan = true;
+    this.setStatus('Bigger than the panel — Alt/Cmd-drag (or Space-drag) to pan');
   }
 
   private updateStatusFromDoc(): void {

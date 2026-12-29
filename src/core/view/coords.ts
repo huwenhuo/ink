@@ -17,6 +17,21 @@ export interface ViewportState {
   scale: number;
 }
 
+/**
+ * What the view actually is: the transform's offset plus the browser's scroll
+ * of the canvas. Both move the figure on screen, and which one absorbs a given
+ * gesture is decided by how much room each has (`clampView`), so a figure
+ * smaller than the panel pans by `tx` with no scrollbars, and a bigger one
+ * pans by scrolling and gets them.
+ */
+export interface ViewState extends ViewportState {
+  scrollX: number;
+  scrollY: number;
+}
+
+/** Breathing room around a figure that overflows the panel, in stage px. */
+export const CONTENT_PAD = 24;
+
 export interface Point {
   x: number;
   y: number;
@@ -36,21 +51,6 @@ export function clampScale(scale: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 }
 
-/** Zoom by `factor` keeping the given stage point fixed on screen. */
-export function zoomAtPoint(vp: ViewportState, stage: Point, factor: number): ViewportState {
-  const scale = clampScale(vp.scale * factor);
-  const k = scale / vp.scale;
-  return {
-    scale,
-    tx: stage.x - (stage.x - vp.tx) * k,
-    ty: stage.y - (stage.y - vp.ty) * k,
-  };
-}
-
-export function panBy(vp: ViewportState, dx: number, dy: number): ViewportState {
-  return { tx: vp.tx + dx, ty: vp.ty + dy, scale: vp.scale };
-}
-
 /** Center the doc in the stage at `margin` fraction of the smaller fit ratio. */
 export function fitViewport(
   stageW: number,
@@ -65,6 +65,86 @@ export function fitViewport(
     tx: (stageW - docW * scale) / 2,
     ty: (stageH - docH * scale) / 2,
   };
+}
+
+/**
+ * Scrollable extent of the canvas on one axis: the panel itself when the figure
+ * fits (it stays put and no scrollbar appears), the figure plus padding when it
+ * does not. `Stage` sizes `#stage` with this and the browser draws scrollbars
+ * from the difference.
+ */
+export function contentBox(port: number, docScaled: number, pad = CONTENT_PAD): number {
+  return Math.max(port, docScaled + 2 * pad);
+}
+
+/** How far the transform may still push the figure along a box. */
+export function maxOffset(box: number, docScaled: number): number {
+  return Math.max(0, box - docScaled);
+}
+
+/** How far the panel may scroll along a box. */
+export function maxScroll(box: number, port: number): number {
+  return Math.max(0, box - port);
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/** A legal view for the current panel and figure: nothing reachable is lost. */
+export function clampView(
+  vp: ViewState,
+  port: { w: number; h: number },
+  doc: { w: number; h: number },
+  pad = CONTENT_PAD,
+): ViewState {
+  const scale = clampScale(vp.scale);
+  const boxX = contentBox(port.w, doc.w * scale, pad);
+  const boxY = contentBox(port.h, doc.h * scale, pad);
+  return {
+    scale,
+    tx: clamp(vp.tx, 0, maxOffset(boxX, doc.w * scale)),
+    ty: clamp(vp.ty, 0, maxOffset(boxY, doc.h * scale)),
+    scrollX: clamp(vp.scrollX, 0, maxScroll(boxX, port.w)),
+    scrollY: clamp(vp.scrollY, 0, maxScroll(boxY, port.h)),
+  };
+}
+
+/** One axis of `zoomAtCursor`: the transform absorbs the move while it has
+ *  room, the scroll takes whatever it can no longer reach. */
+function zoomAxis(
+  off: number,
+  scroll: number,
+  docPx: number,
+  portPx: number,
+  cursorStage: number,
+  from: number,
+  to: number,
+  pad: number,
+): { off: number; scroll: number } {
+  const docX = (cursorStage - off) / from; // figure point under the cursor
+  const box = contentBox(portPx, docPx * to, pad);
+  const nextOff = clamp(off + docX * (from - to), 0, maxOffset(box, docPx * to));
+  // the cursor has not moved on screen, and stage px = screen px + scroll
+  const nextScroll = clamp(nextOff + docX * to - (cursorStage - scroll), 0, maxScroll(box, portPx));
+  return { off: nextOff, scroll: nextScroll };
+}
+
+/**
+ * Zoom by `factor` keeping the figure point under `cursor` (stage px, straight
+ * from `Stage.stagePointFrom` — it already includes the scroll, since `#stage`
+ * moves with it) under the pointer.
+ */
+export function zoomAtCursor(
+  vp: ViewState,
+  port: { w: number; h: number },
+  doc: { w: number; h: number },
+  cursor: Point,
+  factor: number,
+  pad = CONTENT_PAD,
+): ViewState {
+  const scale = clampScale(vp.scale * factor);
+  const x = zoomAxis(vp.tx, vp.scrollX, doc.w, port.w, cursor.x, vp.scale, scale, pad);
+  const y = zoomAxis(vp.ty, vp.scrollY, doc.h, port.h, cursor.y, vp.scale, scale, pad);
+  return { scale, tx: x.off, ty: y.off, scrollX: x.scroll, scrollY: y.scroll };
 }
 
 export function stageToDoc(p: Point, vp: ViewportState): Point {

@@ -1,38 +1,144 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampScale,
+  clampView,
+  contentBox,
+  CONTENT_PAD,
   docToStage,
   docToUser,
   fitViewport,
   MAX_SCALE,
+  maxOffset,
+  maxScroll,
   MIN_SCALE,
-  panBy,
   rectDocToStage,
   stageToDoc,
   stageToUser,
   userToStage,
-  zoomAtPoint,
+  zoomAtCursor,
   type ViewportState,
+  type ViewState,
 } from '../src/core/view/coords';
 
 const size = { widthPx: 576, heightPx: 384 };
 const vbScaled = { x: -10, y: 5, width: 1152, height: 768 }; // offset + 2x user:px
 
-describe('zoomAtPoint', () => {
-  it('keeps the anchor point fixed on screen', () => {
-    const vp: ViewportState = { tx: 40, ty: -20, scale: 0.7 };
-    const anchor = { x: 300, y: 220 };
-    const zoomed = zoomAtPoint(vp, anchor, 1.8);
-    const before = docToStage(stageToDoc(anchor, vp), vp);
-    const after = docToStage(stageToDoc(anchor, zoomed), zoomed);
-    expect(after.x).toBeCloseTo(before.x);
-    expect(after.y).toBeCloseTo(before.y);
+describe('contentBox / maxOffset / maxScroll', () => {
+  it('leaves the port alone when the figure fits (no scrollbars)', () => {
+    expect(contentBox(800, 500)).toBe(800);
+    expect(maxOffset(800, 500)).toBe(300); // the transform can still centre it
+    expect(maxScroll(800, 800)).toBe(0);
+  });
+
+  it('gives a bigger figure its padding and a scroll range', () => {
+    const box = contentBox(800, 2000);
+    expect(box).toBe(2000 + 2 * CONTENT_PAD);
+    expect(maxOffset(box, 2000)).toBe(2 * CONTENT_PAD);
+    expect(maxScroll(box, 800)).toBe(2000 + 2 * CONTENT_PAD - 800);
+  });
+
+  it('is exactly as reachable from either half', () => {
+    // whatever the transform cannot absorb, the scroll must be able to cover —
+    // otherwise part of the figure would be unreachable off either edge
+    for (const [port, doc] of [[800, 500], [800, 800], [800, 2000]] as const) {
+      const box = contentBox(port, doc);
+      expect(maxOffset(box, doc) + doc).toBe(box);
+      expect(maxScroll(box, port) + port).toBe(box);
+    }
+  });
+});
+
+describe('clampView', () => {
+  const port = { w: 800, h: 600 };
+  const big = { w: 2000, h: 1500 };
+
+  it('leaves a legal view alone', () => {
+    const ok: ViewState = { tx: 24, ty: 24, scale: 1, scrollX: 600, scrollY: 400 };
+    expect(clampView(ok, port, big)).toEqual(ok);
+  });
+
+  it('pulls an impossible view back to the box instead of losing the figure', () => {
+    const c = clampView({ tx: 9e6, ty: 9e6, scale: 1, scrollX: 1e9, scrollY: -3 }, port, big);
+    const boxX = contentBox(port.w, big.w);
+    const boxY = contentBox(port.h, big.h);
+    expect(c.tx).toBe(maxOffset(boxX, big.w));
+    expect(c.ty).toBe(maxOffset(boxY, big.h));
+    expect(c.scrollX).toBe(maxScroll(boxX, port.w));
+    expect(c.scrollY).toBe(0);
+  });
+
+  it('clamps scale and is idempotent', () => {
+    const v = clampView({ tx: 10, ty: 10, scale: 1e9, scrollX: 5, scrollY: 5 }, port, big);
+    expect(v.scale).toBe(MAX_SCALE);
+    expect(clampView(v, port, big)).toEqual(v);
+  });
+
+  it('cannot be scrolled at all while the figure fits', () => {
+    const small = { w: 400, h: 300 };
+    const v = clampView({ tx: 0, ty: 0, scale: 0.5, scrollX: 500, scrollY: 500 }, port, small);
+    expect(v).toEqual({ tx: 0, ty: 0, scale: 0.5, scrollX: 0, scrollY: 0 });
+    // ... and the transform alone still has the room to centre it
+    expect(maxOffset(contentBox(port.w, small.w * 0.5), small.w * 0.5)).toBeGreaterThan(0);
+  });
+});
+
+describe('zoomAtCursor', () => {
+  const port = { w: 800, h: 600 };
+  const big = { w: 2000, h: 1500 };
+  /** A cursor handed in as stage px is `screen px + scroll`; #stage moves with
+   *  the scroll, so this is how far into the visible canvas it is. */
+  const screenX = (cursorStage: number, scroll: number) => cursorStage - scroll;
+
+  it('holds the figure point under the pointer on screen', () => {
+    const from: ViewState = { tx: 24, ty: 24, scale: 1, scrollX: 600, scrollY: 400 };
+    const cursor = { x: 900, y: 700 }; // screen (300, 300)
+    const to = zoomAtCursor(from, port, big, cursor, 1.5);
+    const docPoint = stageToDoc(cursor, from);
+    expect(docToStage(docPoint, to).x - to.scrollX).toBeCloseTo(screenX(cursor.x, from.scrollX));
+    expect(docToStage(docPoint, to).y - to.scrollY).toBeCloseTo(screenX(cursor.y, from.scrollY));
+  });
+
+  it('the transform takes the move while it has room, the scroll the rest', () => {
+    // zooming a centred figure that still fits: no scrollbars appear at all
+    const fits: ViewState = { tx: 200, ty: 100, scale: 1, scrollX: 0, scrollY: 0 };
+    const small = { w: 400, h: 300 };
+    const to = zoomAtCursor(fits, port, small, { x: 400, y: 300 }, 1.5);
+    expect(to.scrollX).toBe(0);
+    expect(to.tx).toBeCloseTo(100);
+    expect(docToStage({ x: 200, y: 200 }, to).x).toBeCloseTo(400); // centre stays under it
+  });
+
+  it('forces the scroll to zero once the figure fits again', () => {
+    const from: ViewState = { tx: 0, ty: 0, scale: 1, scrollX: 600, scrollY: 400 };
+    const to = zoomAtCursor(from, port, big, { x: 900, y: 700 }, 0.3);
+    expect(contentBox(port.w, big.w * to.scale)).toBe(port.w); // the box is the port now
+    expect(to.scrollX).toBe(0);
+    expect(to.scrollY).toBe(0);
+    expect(to.tx).toBe(maxOffset(port.w, big.w * to.scale)); // the transform holds it in
+  });
+
+  it('a zoom round trip returns the same rendered view', () => {
+    // the split between transform and scroll is free (only tx - scroll is what
+    // the user sees), so that is what must survive, not each half
+    const from: ViewState = { tx: 24, ty: 24, scale: 1, scrollX: 600, scrollY: 400 };
+    const cursor = { x: 900, y: 700 };
+    const to = zoomAtCursor(from, port, big, cursor, 1.5);
+    const back = zoomAtCursor(
+      to,
+      port,
+      big,
+      { x: screenX(cursor.x, from.scrollX) + to.scrollX, y: screenX(cursor.y, from.scrollY) + to.scrollY },
+      1 / 1.5,
+    );
+    expect(back.scale).toBeCloseTo(1);
+    expect(back.tx - back.scrollX).toBeCloseTo(from.tx - from.scrollX);
+    expect(back.ty - back.scrollY).toBeCloseTo(from.ty - from.scrollY);
   });
 
   it('clamps to scale limits', () => {
-    const vp: ViewportState = { tx: 0, ty: 0, scale: 1 };
-    expect(zoomAtPoint(vp, { x: 0, y: 0 }, 1e6).scale).toBe(MAX_SCALE);
-    expect(zoomAtPoint(vp, { x: 0, y: 0 }, 1e-6).scale).toBe(MIN_SCALE);
+    const vp: ViewState = { tx: 0, ty: 0, scale: 1, scrollX: 0, scrollY: 0 };
+    expect(zoomAtCursor(vp, port, big, { x: 0, y: 0 }, 1e6).scale).toBe(MAX_SCALE);
+    expect(zoomAtCursor(vp, port, big, { x: 0, y: 0 }, 1e-6).scale).toBe(MIN_SCALE);
   });
 });
 
@@ -70,12 +176,7 @@ describe('fitViewport', () => {
   });
 });
 
-describe('panBy / clampScale / rectDocToStage', () => {
-  it('pans without touching scale', () => {
-    const vp = panBy({ tx: 1, ty: 2, scale: 4 }, 10, -5);
-    expect(vp).toEqual({ tx: 11, ty: -3, scale: 4 });
-  });
-
+describe('clampScale / rectDocToStage', () => {
   it('clamps scale', () => {
     expect(clampScale(0)).toBe(MIN_SCALE);
     expect(clampScale(1e9)).toBe(MAX_SCALE);

@@ -106,7 +106,9 @@ export class TextModule {
     editor.value = this.editOriginal;
     editor.spellcheck = false;
     this.editor = editor;
-    this.deps.stage.hostElement.append(editor);
+    // inside the content box, not the scroll port: positionEditor() places it
+    // with stage coordinates, which are box-relative
+    this.deps.stage.root.append(editor);
     this.positionEditor();
 
     // Focus after the browser finishes the click's default actions, or the

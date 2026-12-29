@@ -16,8 +16,9 @@ import type { Selection } from './Selection';
  * drag on empty = marquee, drag on selection = move, arrows nudge.
  * Tab / Shift+Tab cycle through the stack of objects under the last click
  * (the browser only ever hands clicks to the topmost one).
- * Left-drag on empty with nothing to do falls through to pan via the
- * 'panrequest' escape hatch (App decides).
+ * Space, middle-drag and Alt/Cmd-drag pan the figure — App owns that gesture
+ * and asks this tool what is under the cursor (`hitTest`) and whether it may
+ * take a pending drag over (`cancelGesture`).
  */
 
 const DRAG_THRESHOLD_PX = 3;
@@ -180,6 +181,25 @@ export class SelectTool extends Emitter {
     this.commitMove = null;
   }
 
+  /**
+   * From the press until the drag threshold is crossed: the tool has picked
+   * and selected, but has not touched the document or drawn a marquee yet.
+   */
+  get gesturePending(): boolean {
+    return this.mode !== 'idle' && !this.moved;
+  }
+
+  /**
+   * Hand a pending gesture to another one (the Alt/Cmd pan). Nothing to undo:
+   * inside the threshold all that happened is the selection, which the pan is
+   * just as happy to have made — that pick is what the press was for.
+   */
+  cancelGesture(): void {
+    if (!this.gesturePending) return;
+    this.mode = 'idle';
+    this.commitMove = null; // as on a plain click: never committed
+  }
+
   /** Arrow-key nudge in user units; one history entry per invocation. */
   nudge(dx: number, dy: number): void {
     const { selection, doc } = this.deps;
@@ -218,6 +238,15 @@ export class SelectTool extends Emitter {
     return out;
   }
 
+  /**
+   * What a click here would hit, before the alt walk: App asks so that an
+   * Alt/Cmd press on empty canvas grabs the figure while one on an element
+   * still selects it.
+   */
+  hitTest(e: PointerEvent): Element | null {
+    return this.resolveTarget(e);
+  }
+
   /** event.target -> selectable node; alt+click walks up one group. */
   private resolveTarget(e: PointerEvent): Element | null {
     let el = e.target as Element | null;
@@ -240,18 +269,31 @@ export class SelectTool extends Emitter {
       e.target instanceof HTMLInputElement ||
       e.target instanceof HTMLTextAreaElement ||
       (e.target instanceof HTMLElement && e.target.closest('.cm-editor') !== null);
+    // the pan keys, mirrored onto the canvas cursor so the gesture is findable
+    // without being told: getModifierState is read *after* a keyup, so holding
+    // Alt and Cmd and letting one go still keeps the grab
+    const held = (e: KeyboardEvent) =>
+      this.spaceDown || e.getModifierState('Alt') || e.getModifierState('Meta');
+    const grab = (on: boolean) => this.deps.stage.root.classList.toggle('grab-ready', on);
     window.addEventListener('keydown', (e) => {
-      if (e.key === ' ' && !inField(e) && !this.spaceDown) {
+      if (e.key === ' ') {
+        if (inField(e) || this.spaceDown) return;
         this.spaceDown = true;
-        this.deps.stage.root.style.cursor = 'grab';
-        e.preventDefault();
+        grab(true);
+        e.preventDefault(); // or the page scrolls under the pointer
+      } else if (e.key === 'Alt' || e.key === 'Meta') {
+        grab(true);
       }
     });
     window.addEventListener('keyup', (e) => {
-      if (e.key === ' ') {
-        this.spaceDown = false;
-        this.deps.stage.root.style.cursor = '';
-      }
+      if (e.key === ' ') this.spaceDown = false;
+      else if (e.key !== 'Alt' && e.key !== 'Meta') return;
+      grab(held(e));
+    });
+    // alt/cmd-tabbing away leaves the keyup in the other app
+    window.addEventListener('blur', () => {
+      this.spaceDown = false;
+      grab(false);
     });
   }
 }
