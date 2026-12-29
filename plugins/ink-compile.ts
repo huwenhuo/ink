@@ -14,7 +14,7 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
@@ -490,14 +490,30 @@ function anchorWords(md: string, label: string): number {
   return lines.slice(start, j + 1).join(' ').split(/\S+/).filter(Boolean).length;
 }
 
-/** Nearest allowed root containing docDir, so ../figure/ stays inside --root. */
+/**
+ * Nearest allowed root containing docDir, so ../figure/ stays inside --root.
+ * Both sides are realpath'd: typst canonicalizes the file it compiles, so a
+ * root that only contains it *lexically* fails — a doc under a symlinked
+ * folder (`ink-pageedit/inkwell` → `ink/inkwell`) is "outside" its own repo
+ * root and typst answers "source file must be contained in project root".
+ */
 export function compileRoot(docDir: string): string {
-  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)].map((r) => resolve(r));
+  const dir = realPath(docDir);
+  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)].map(realPath);
   let best = '/';
-  for (const r of roots) if (docDir === r || docDir.startsWith(r + '/')) {
+  for (const r of roots) if (dir === r || dir.startsWith(r + '/')) {
     if (r.length > best.length) best = r;
   }
   return best;
+}
+
+/** Canonical path, or the resolved input when realpath fails (missing dir). */
+function realPath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
 }
 
 function execErr(e: unknown): string {

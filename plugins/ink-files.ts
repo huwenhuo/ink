@@ -42,6 +42,9 @@ function isAllowed(rawPath: string): boolean {
   return allowedRoots().some((r) => p === r || p.startsWith(r + sep));
 }
 
+/** one browser-listed directory entry (symlinks resolved by stat) */
+type LsEntry = { name: string; dir: boolean; size: number; mtimeMs: number };
+
 type MinimalResponse = {
   statusCode: number;
   setHeader(key: string, value: string): void;
@@ -225,19 +228,24 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
         return;
       }
       const entries = await readdir(path, { withFileTypes: true });
-      const dirs = entries
-        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-        .map((e) => e.name)
-        .sort((a, b) => a.localeCompare(b));
-      const fileInfos = await Promise.all(
+      // classify with stat(), not the Dirent type: `isDirectory()` is false for
+      // a symlink, which hid `inkwell` (a link into the main checkout, so a
+      // worktree has no real copy of it) from the browser. Broken links
+      // stat-fail and drop out.
+      const infos = await Promise.all(
         entries
-          .filter((e) => e.isFile() && !e.name.startsWith('.') && /\.(svg|md|bib|style)$/i.test(e.name))
+          .filter((e) => !e.name.startsWith('.'))
           .map(async (e) => {
-            const fs = await stat(join(path, e.name)).catch(() => null);
-            return { name: e.name, size: fs?.size ?? 0, mtimeMs: fs?.mtimeMs ?? 0 };
+            const st = await stat(join(path, e.name)).catch(() => null);
+            return st ? { name: e.name, dir: st.isDirectory(), size: st.size, mtimeMs: st.mtimeMs } : null;
           }),
       );
-      const files = fileInfos.sort((a, b) => a.name.localeCompare(b.name));
+      const live = infos.filter((i): i is LsEntry => i !== null);
+      const dirs = live.filter((i) => i.dir).map((i) => i.name).sort((a, b) => a.localeCompare(b));
+      const files = live
+        .filter((i) => !i.dir && /\.(svg|md|bib|style)$/i.test(i.name))
+        .map(({ name, size, mtimeMs }) => ({ name, size, mtimeMs }))
+        .sort((a, b) => a.name.localeCompare(b.name));
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ path: resolve(path), dirs, files }));
     } else if (url.pathname === '/ink-api/stat') {
