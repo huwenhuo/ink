@@ -16,3 +16,9 @@ inkwell
 # local Claude Code permissions (per-user, not project policy)
 .claude/settings.local.json
 .ink-commit*
+
+# noise from running the dev server as a step of an agent session's allocation
+.ink-server-srun.out
+.ink-server-sbatch.out
+.probe.out
+slurm-*.out

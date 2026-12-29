@@ -12,6 +12,13 @@
 #   ./start.sh --jupyter PFX      serve through JupyterLab server-proxy,
 #                                 PFX = your JupyterLab URL up to /lab
 # Env: PORT (default 5173), INK_FILE_ROOTS (see scripts/run-ink.sh).
+#
+# Restarting from a coding-agent session — pin the node, or the URL changes
+# under the open tab every time (the OOD URL carries the hostname):
+#   sbatch -p day -w "$(hostname)" -c 1 --mem=2G -t 12:00:00 \
+#     --output="$PWD/.ink-server-sbatch.out" --wrap="cd $PWD && ./start.sh --fg"
+# Never run it *inside* the agent container: the repo bind there is read-only,
+# so saving a file fails with EROFS. A Slurm job runs outside that sandbox.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -34,8 +41,20 @@ while [ $# -gt 0 ]; do
       fi
       rm -f "$PIDFILE"; exit 0 ;;
     status)
-      if running; then echo "running (pid $(cat "$PIDFILE")); log: $(pwd)/$LOG"
-      else echo "not running"; fi; exit 0 ;;
+      # The pidfile only covers a backgrounded start, so also ask the port —
+      # both addresses, because a coding-agent container has its own network
+      # namespace and reaches the node's server only by FQDN, never localhost.
+      if ! running \
+        && ! curl -sf -o /dev/null "http://localhost:$PORT/" \
+        && ! curl -sf -o /dev/null "http://$(hostname -f):$PORT/"; then
+        echo "not running"; exit 0
+      fi
+      PID="$(cat "$PIDFILE" 2>/dev/null || true)"
+      echo "running${PID:+ (pid $PID)}; log: $(pwd)/$LOG"
+      if [ -f .ink-server.url ]; then
+        echo "  $(cat .ink-server.url)?v=$(date +%s)" # ?v= busts stale caches
+      fi
+      exit 0 ;;
     --fg) FG=1; shift ;;
     --host) HOST="$2"; shift 2 ;;
     --jupyter) JPREFIX="$2"; shift 2 ;;
@@ -65,6 +84,10 @@ else
   BASE="/node/$HOST/$PORT"
 fi
 URL="https://ood-bouchet.ycrc.yale.edu$BASE/"
+# the live link, for `./start.sh status` and for anyone (or any agent) asking
+# "what is the URL" — the node is in it, so it is only true while this server
+# lives. Gitignored, and rewritten on every start.
+printf '%s\n' "$URL" > .ink-server.url
 encode() { printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/ /%20/g'; }
 
 export INK_BASE="$BASE" PORT

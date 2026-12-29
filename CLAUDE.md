@@ -40,7 +40,11 @@ node scripts/gen_stress.mjs                    # regenerate 20k-element fixture
 
 `src/app/App.ts` orchestrator (only module that knows everyone) ·
 `src/core/{doc,view,edit,history,export,style}` · `src/ui/` chrome panels ·
-`src/modules/` feature modules · `plugins/ink-files.ts` dev-server file API
+`src/modules/` feature modules · `src/surface/` the editing surface package
+(`HtmlEdit` + contract + its own CSS) — **imports nothing outside the folder**,
+enforced by `test/surface-boundary.test.ts`, so extraction is a copy; the host
+feeds it blocks (`listAnchors`) and the parsed `.style`, and owns both buffers ·
+`plugins/ink-files.ts` dev-server file API
 (`/ink-api` stat/read/write under `INK_FILE_ROOTS`; powers live reload +
 save-back) · `services/refs/` separate deployable (planned) ·
 `test/fixtures/` ggplot-style, matplotlib-style, dirty (XSS), stress.

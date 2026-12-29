@@ -134,3 +134,37 @@ Everything below runs in the browser; compile happens server-side.
     `Page` → back to images; the choice is remembered across docs.
     A doc without `pageImgs` (server too old / probe failed) shows the
     PDF viewer with no toggle.
+27. **Scrollable canvas + pan gestures** — open a big SVG. At Fit
+    there are no scrollbars. Zoom in past the panel (`+` or wheel):
+    scrollbars appear and the status line says "Bigger than the panel
+    — Alt/Cmd-drag (or Space-drag) to pan" once. Drag with **Alt**
+    (Option) or **Cmd** held — from empty canvas *and* from on top of
+    an element — the figure follows the pointer and the thumb tracks
+    it; Space-drag and middle-drag still work. Hold any of the three
+    and the cursor becomes a grab hand, and grabbing while dragging.
+    Alt+**click** (no drag) still walks up to the parent group, and a
+    plain drag on an element still moves it. Zoom-at-cursor keeps the
+    point under the pointer fixed at a scrolled edge; `0`/Fit
+    re-centers; selection outlines, handles, the marquee and
+    double-click text editing land on the pixels they point at; the
+    inline text editor scrolls with the figure; switching to doc/refs
+    mode and back leaves no scrollbar under the editor.
+28. **Session restore (the whole strip)** — open a figure, then two or
+    three markdown docs (tabs), optionally 📚 for the library. Reload
+    the page: every doc tab comes back, the figure is still open behind
+    the strip, and the file that was on screen is the one showing. The
+    others must not each trigger a render — only the visible doc
+    compiles. Close (Ctrl+W / the ✕) then reload → the start screen,
+    nothing comes back. Also: press 📚 and reload — the library comes
+    back *and* the docs are still there (the old build lost them).
+    The scrollbars should now be visible all the time (dark track,
+    light thumb), not just while hovering the edge.
+29. **.style / .bib as text files** — with a figure and a doc open, open
+    `x.style` from the 📁 panel: the strip keeps the figure tab, the doc
+    tabs **and** gains an `x.style` tab; the tool row shows 📁 Save ✕ ¶
+    📚. Edit it → a ● appears on its tab; Ctrl+S writes the .style (not
+    the figure — check the status line path). Click the figure tab → the
+    figure, its edits intact; click `x.style` → back to the sheet. ✕ on
+    the text tab → the file closes, figure and docs stay. Pick a `.bib`
+    from the browser while the sheet is up → refs opens *over* it, not
+    underneath.

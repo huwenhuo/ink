@@ -26,8 +26,12 @@ module load ycrc-llm 2>/dev/null || echo "note: ycrc-llm not loaded — \$\$ ass
 export INK_FILE_ROOTS="${INK_FILE_ROOTS:-/nfs/roberts/project/pi_das75/wh523:/nfs/roberts/scratch/pi_das75/wh523:/home/$(whoami)/repos}"
 
 [ -d node_modules ] || npm install --no-audit --no-fund
+# INK_SERVE=dev runs the vite dev server on the sources instead of a build:
+# an edit on disk is what the browser loads next reload, with no rebuild (and
+# no stale-bundle debugging) in between. Slower first load; same URL.
+DEV="${INK_SERVE:-preview}"
 # The base path is baked into dist at build time — rebuild for proxy mode.
-if [ -n "${INK_BASE:-}" ] || [ ! -d dist ]; then npm run build; fi
+if [ "$DEV" != dev ] && { [ -n "${INK_BASE:-}" ] || [ ! -d dist ]; }; then npm run build; fi
 
 echo "Ink serving on port ${PORT:-5173} (host: $(hostname -f))."
 if [ -n "${INK_BASE:-}" ]; then
@@ -35,4 +39,8 @@ if [ -n "${INK_BASE:-}" ]; then
 fi
 # --bypass-lock: vite's per-project lock would block a second instance even
 # on another port; start.sh's pidfile is our own guard.
+if [ "$DEV" = dev ]; then
+  echo "serving sources (vite dev) — a reload picks up every edit on disk."
+  exec npx vite --host --port "${PORT:-5173}" --bypass-lock
+fi
 exec npx vite preview --host --port "${PORT:-5173}" --bypass-lock

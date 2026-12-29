@@ -826,3 +826,380 @@ Evening session (same day, `pageedit` branch/worktree), continuing the entry:
   User verdict: "not as good as I thought, but I will let it go" — the
   HTML surface is usable for writing, but layout fidelity is its known
   ceiling; the typst pages stay the authority. Merged to `main` + pushed.
+
+# 2026-12-29 – The Edit view becomes a package (`src/surface/`)
+
+Two things carried in from 2026-12-28 that the previous entry didn't record:
+the Edit view now renders its look from the `.style` (fonts, sizes, colors,
+paper, margins — one stylesheet, two renderers: `ink-style.ts` → typst,
+`buildCss` → CSS) and shows page breaks with a stale marker
+(`2783a40`, `48806d3`, still on `pageedit`, unmerged).
+
+## Where `.style` should live — discussion, no code
+
+User asked whether `.style` could "fit in the CodeMirror buffer" the way the
+markdown does, so the Edit view keeps feeding from live buffers. Mapped three
+models against the code and settled on **two files, two owners** — the shape
+that already ships: the main editor owns `.md`, `StylePane` (a second visible
+CodeMirror: own undo, vim, dirty ●, Ctrl+S, rule-glow) owns `.style`, and
+`HtmlEdit` is a pure reader of both.
+
+- Rejected: one buffer holding both files behind a delimiter (a third
+  representation of state — save must re-split at a line the user can delete,
+  and every md-offset consumer needs a region guard).
+- Rejected: a hidden headless CodeMirror for the sheet (a second owner of the
+  same text while the pane is visible; and none of its benefits need CodeMirror).
+- **Accepted gap:** a `.style` keystroke repaints the Edit view on the next
+  Render, not instantly — `StylePane`'s updateListener only reports dirty
+  (`DocModule.ts:250`). Consistent with "typing never triggers a compile";
+  the fix is one optional `onStyle` callback if it ever bothers us.
+- Also checked for silent data loss, since the design note makes "never
+  clobber unsaved `.md`" a rule: there is none. `reloadFromDisk` refuses when
+  dirty and names the keys (`DocModule.ts:1238-1241`); doc switching stashes
+  the buffer per tab and auto-saves the sheet (`:426`); fit/anchor rewrites
+  derive from the current buffer. Rule #8 is honored as *refuse + tell*, not a
+  modal — kept deliberately.
+
+## The extraction refactor
+
+`2026-12-28_content-vocabulary.md` promised "the surface imports no Ink
+internals — extraction is a copy, not a refactor." It reached into Ink twice
+and its CSS lived in the host's stylesheet. Now **the folder is the package**:
+`src/surface/{types,inline,css,HtmlEdit,index}.ts`.
+
+- `types.ts` declares the `Surface` / `SurfaceDeps` contract as code
+  (`HtmlEdit implements Surface`), plus `HtmlStyle` / `TextStyleProps` locally
+  — the old `import type` from `plugins/ink-style.ts` is gone. Drift guard is
+  the host's `style: () => parseStyle(…)` assignment, pinned again by a
+  one-line assignability assertion in `test/htmledit.test.ts`.
+- **The host hands the surface its blocks** (user's call over bundling or
+  copying `mdAnchors`): `render(md, blocks, opts)`, `SurfaceBlock` declared
+  locally and structurally satisfied by `AnchorBlock`. `mdAnchors.ts` stays
+  shared and untouched — no duplicate parser, and the package ships no
+  doc-mode helpers it doesn't need.
+- Dep renamed to the contract's `spliceMd`; `CHROME_CSS` (the 22 `.he-*`
+  rules) moved out of `styles/app.css` into the package, injected ahead of
+  `buildCss` output so a stylesheet `page { margin }` still wins. The host
+  keeps one line, `.doc-edit { … }`; that class is part of the output contract
+  (`buildCss` scopes heading rules under it), so it is exported as `ROOT_CLASS`.
+- `test/surface-boundary.test.ts` enforces the rule instead of remembering it:
+  reads every file in the folder, strips comments, fails on any import that
+  leaves it (type-only ones count). Verified non-vacuous — the same matcher
+  flags `DocModule.ts`'s 7 outside imports and passes the surface's 3.
+- Design note updated: contract now matches the shipped signature, with
+  `setStyleRule` / `canDiscard` marked **reserved, not declared** (no dead API
+  until figure dragging needs them); `CLAUDE.md` gained the `src/surface/`
+  boundary line.
+
+Outcome: `npx tsc --noEmit` clean, **222 tests green** (31 htmledit + 6
+boundary; the 9 jsdom errors in `completion.test.ts` remain pre-existing),
+production build fine. No behavior change intended.
+**Not yet done:** browser pass on the live server (user hard-refresh), and the
+work is uncommitted — `pageedit` now carries `2783a40`, `48806d3` and this
+uncommitted refactor; git ops need the `sbatch -p devel --wait` route because
+the container can't write the bare repo's `.git`.
+
+## Three live-server fixes found by using it
+
+- **`inkwell` had vanished from the file browser.** It is gitignored, so a
+  worktree has no real copy — `ink-pageedit/inkwell` is a symlink into the main
+  checkout — and `/ink-api/ls` classified entries with `Dirent.isDirectory()`,
+  which is **false for a symlink**, so it was dropped from every listing while
+  remaining reachable by typing the path (`stat` follows links). The listing
+  now classifies with `stat()`; broken links drop out. This did not widen
+  access: the path gate is lexical (`resolve`, no `realpath`), so reads through
+  an in-root symlink were always allowed — the listing was only hiding it. If
+  we ever want symlinks out of the repo unreadable, that is a `realpath` gate,
+  a separate decision.
+- **Tool rows no longer jump when switching modes** (user report). svg's
+  `#mode-bar` was a full-width row above `#workspace`, so it started at the
+  window's left edge, while doc mode's `.doc-toolbar` sits inside the pane,
+  right of the folder panel. Markup now nests
+  `#workspace > [#file-panel, #stage-col, #edit-panel]` with
+  `#stage-col > [#mode-bar, #panes]` and `#panes > [#tree-panel, #stage-host]`.
+  Aligning with the *canvas* instead would have been wrong: doc mode hides the
+  element tree (`.doc-mode #tree-panel`), so the row would still shift 230 px
+  between modes. Pinned by `test/layout.test.ts` (parses `index.html` and
+  asserts the nesting) — 225 tests green, build fine. Geometry itself is
+  eyeballed in the browser; no headless browser in the container.
+- **Opening a doc under `inkwell` failed to compile** (user report): typst said
+  `source file must be contained in project root`. Same symlink, one rung
+  later: **typst canonicalizes the file it compiles**, so `--root` must contain
+  the *real* path. `compileRoot()` matched roots lexically and handed typst
+  `--root …/ink-pageedit` for a doc whose real path is `…/ink/inkwell/…` —
+  inside that root as typed, outside it once resolved. Reproduced in isolation
+  (`ln -s outside root/link`; the same command passes when the link stays
+  inside the root, which is why the first probe looked inconclusive).
+  `compileRoot` now realpath's both sides, so the doc resolves under the
+  `~/repos` root `INK_FILE_ROOTS` already grants. Pinned by
+  `test/compile.test.ts` (temp dir + symlink, 4 cases) — 229 tests green.
+
+## Both side panels are hideable now (user request)
+
+`E` hides the element tree, `P` the right-hand edit panel, `\` the folder panel
+already did. One mechanism for all three: `App.togglePanel('files-off' |
+'tree-off' | 'edit-off')` flips a class on `#app`, and `app.css` has one
+`display: none` rule per class — no second hiding scheme, and the three toggles
+stay independent. State is not persisted, as for the folder panel. A layout test
+greps `app.css` for each `#app.<cls> <selector>` pair, since the union type in
+`App.ts` and the selectors in CSS are the same name written twice.
+
+Placement took a correction: the first version went into the app toolbar next to
+📁, and the user sent it back — these are svg-only panels, so both buttons lead
+`#mode-bar` (`E`, `P`, `sep`, then the text tool), which `applyMode` already
+gates to svg mode: no `data-modes` on the buttons, no dead toggles in doc/refs
+mode. `test/layout.test.ts` pins that order and their absence from the toolbar —
+231 green.
+
+## Where the server should run (user instruction)
+
+Not on a fresh node each time: the OOD URL carries the hostname, so every
+restart broke the open tab. It now runs **inside this session's own OOD
+allocation**, on this node, as a step:
+
+```bash
+srun --overlap -n1 --job-name=ink-server /bin/bash -lc 'cd ~/repos/ink-pageedit && ./start.sh --fg'
+```
+
+Three things that had to be discovered: outside the container (a step is
+spawned by slurmd, not by the container) or saves hit EROFS; `-lc` because
+`module` only exists after `/etc/profile`; and `--overlap` because the
+allocation has 2 CPUs and the agent holds one — a reserving step starved every
+later `srun` (they hung Pending, then reported "Job/step already completing or
+completed"). `sbatch -p day -w $(hostname)` also pins but only schedules when
+the node has a free CPU, and it didn't. Recorded in `start.sh`'s header. The
+step ends with the allocation, so the link is only as durable as the OOD job.
+
+## The canvas scrolls when the figure is bigger than the panel
+
+`#stage-host` was `overflow: hidden` and all panning was the CSS transform on
+`#doc-wrap`, so a figure zoomed past fit was simply cut off: the off-screen
+parts were reachable only by space-drag, and nothing said there was more figure
+out there. Now the browser owns translation.
+
+Design (the part worth keeping): `#stage-host` is the **scroll port** and
+`#stage` is the **content box**, sized by `Viewport` to the figure's on-screen
+extent (`contentBox = max(port, docScaled + 2·24)`). Because `stagePointFrom`,
+the overlay and every hit test already measure from `#stage`'s own rect — which
+moves with the scroll — **stage coordinates did not change at all**, so
+`Overlay`, the marquee, the handles and the node editor needed nothing. Scroll
+enters the math in exactly two places: `zoomAtCursor` (the transform absorbs the
+move while it has room, the scroll takes the rest) and `pan`, which is now a
+scroll delta. `tx/ty` stay on `state` but are clamped to `[0, box − docScaled]`
+by `clampView`, so they are half-derived rather than free; `zoomAtPoint` and
+`panBy` — the two functions that treated `tx` as free — are deleted.
+
+Two things the tests pinned down that were not obvious while writing it:
+
+- The view the user sees is `tx − scroll`, not each half. A zoom round trip at
+  the same pointer lands on a different `(tx, scroll)` pair than it started from
+  and renders identically, so that is the invariant `test/coords.test.ts`
+  asserts (plus: the box is exactly as reachable from either half —
+  `maxOffset + doc == box == maxScroll + port`, or part of the figure would be
+  unreachable off one edge).
+- A cursor given in stage px is `screen px + scroll`, so the second leg of a
+  round trip has to re-derive it. Getting that backwards looks like a passing
+  test.
+
+Also: `#stage` steps out (`hidden`) outside svg mode — the doc/refs/style views
+are absolute children of the same scroll port, and an oversized content box
+would leave a scrollbar under the markdown editor — and the inline text editor
+moved from the scroll port into the content box, since it is positioned with
+stage coordinates and only coincided with the host while they shared a corner.
+`#empty-hint` gets `overflow: hidden` for the same reason (a short window would
+turn the start card into scrollable overflow). Wheel still zooms, opening still
+fits — both the user's calls. 240 tests green, 9 new in `coords.test.ts`.
+
+### Alt/Cmd-drag pans (user follow-up: the scrollbar is hard to catch)
+
+Trackpad scrollbars are overlay-thin and hidden until you hover the edge, so the
+new scrollbars are nearly unusable as a way to move the view. Alt (Option) or
+Cmd now drags the whole figure, next to the existing Space-drag and middle-drag.
+
+The collision worth knowing about: **Alt+click already means "walk up to the
+parent group"** in `SelectTool.resolveTarget`. So the modifier cannot simply
+claim the press. It is split by what is under the cursor — on empty canvas the
+press pans immediately (otherwise the select tool would start a marquee and
+clear the selection as a side effect of a pan), and on an element the press
+still selects as before, with the *drag* handed over to the pan on the first
+pointermove. That handover is free: `SelectTool` has a 3 px drag threshold and
+does nothing to the document until it is crossed, so `gesturePending` +
+`cancelGesture()` take the gesture over with nothing to undo and the pick kept.
+Two new members on the tool, and `hitTest()` for the App's empty-vs-element
+question — panning stays App's gesture, the tool only answers questions.
+
+Discoverability, which was the actual complaint: the canvas now shows `grab`
+while Space/Alt/Cmd is held (`#stage.grab-ready`, toggled from the tool's key
+handlers), and the status line says "Bigger than the panel — Alt/Cmd-drag (or
+Space-drag) to pan" once each time the figure grows past it (`Viewport.overflows`
+re-arms the hint when it fits again). Two details fell out of doing that:
+`getModifierState` reads the state *after* a keyup, so holding Alt and Cmd and
+releasing one keeps the grab, and a `blur` handler clears it — alt-tabbing away
+with a key down used to strand Space's grab cursor for good, which the old
+inline-style version did too. The cursor moved from an inline style to a class
+so `.panning` (grabbing) can win by rule order; `test/layout.test.ts` pins that
+order, since it is the only thing that makes a drag under a held key read
+right. 241 green.
+
+## Session restore: the whole strip comes back, not just the last file
+
+User report: after a reload only one file came back, "the last one opened, I am
+not sure". They were right, and it was worse than it looked — `ink.lastFile` was
+one path, written on every open, so *anything* opened later replaced it. That
+included refs mode: `RefsModule.loadPath` wrote it, and `enter()` falls back to
+`openDefault()`, so merely pressing 📚 was enough to lose the figure.
+
+New `src/app/session.ts` (pure, 10 cases in `test/session.test.ts`): a session is
+`{open: string[], active: string|null}` under `ink.session`, and
+`restorePlan()` decides the order to put it back — markdown as **tabs
+registered, not entered** (entering compiles; a typst compile per doc at startup
+is the slowest way to say "open"), the figure parsed, and the active file opened
+last because that is what decides the mode we end in. A `.bib`/`.style` that was
+not on screen is dropped: refs is a single view, not a tab, and the sheet comes
+back from the doc's frontmatter anyway. The old key is read once and deleted.
+
+Written from live state (`sessionState()` reads the doc tabs, the figure link and
+the refs link) on `pagehide`/`beforeunload` and after each open — so nothing had
+to be threaded through every place a file appears, which is the reason the old
+scheme kept missing some. `DocModule` gained `openPaths`/`activePath`/
+`restoreTabs`/`closeAll`, `RefsModule` gained `path`, and `loadPath` no longer
+touches localStorage.
+
+Two things the new model forced that were already wrong: `restoreTabs` reads each
+file rather than registering an empty buffer (a tab with an empty buffer is one
+Ctrl+S away from overwriting the real file), and Close now really closes —
+`closeFile` only left doc *mode*, leaving every tab in `openDocs`, so "Closed"
+would have restored the whole strip. 251 tests green.
+
+### Scrollbars, made visible (user: "I never liked the hidden scrollbar anyway")
+
+`scrollbar-width: thin` was the wrong instinct on a trackpad: macOS draws
+unstyled overlay scrollbars that hide until you hover the edge, so the control
+reads as not being there. The parts are now named (13 px, dark track, light
+thumb with a border for the floating look, `scrollbar-color` for Firefox) —
+naming them is what forces Chrome/Safari to keep them drawn. Alt/Cmd-drag stays:
+it is still the faster gesture once the figure is bigger than the panel.
+
+## A .style or .bib no longer eats the figure (user report)
+
+Opening a `.style` (or a `.bib` outside refs mode) as a plain text file changed
+the toolbar and made the open-file list read wrong. Both had the same four lines
+in `openText`'s `.style|.bib` branch: it called `doc.clear()` +
+`stage.setDocument(null)` — destroying the figure, unsaved edits included,
+unchecked — and `setLink(link)`, which is the **figure's** link: it drives the
+FileWatcher and `save()`, so the sheet's `onSave` was writing through it, and
+`docName.textContent = name` (the figure's name store, which `renderSvgTab`
+labels the figure tab with) relabelled the figure "x.style" before its tab
+vanished. That is the "weird opened-file list".
+
+The text view is now what it should have been: a pane *over* whatever is open.
+It keeps its own `textLink`/`textName`, touches neither the figure's document nor
+its link, and gets a third tab host (`#text-tab`, next to `#svg-tab` and
+`#doc-tabs`) with click-to-return, an unsaved dot and a ✕ that leaves the figure
+and documents alone. Because the strip now has a place for it, `¶` and `📚` stay
+in the toolbar in style mode too (they are app-level entries, not tools of one
+file) — which required the pane to yield when refs or a doc opens on top of it
+(`openLibrary`, `toggleRefs`, `backToSvg`), since the panes stack and the text
+pane is the topmost: otherwise the library opens *underneath* and the only sign
+is a toolbar that no longer matches the canvas.
+
+The mode itself still collapses the tool row to 📁/Save/✕, which is right for a
+plain text file — what was wrong was that the strip lied about what was open.
+Session restore gained the text path (`mode === 'style'` → `textPath`). 252
+tests green, one of them pinning that the strip has a tab host per kind of file.
+
+## Why the fix "didn't work": the server was serving a stale build
+
+The follow-up reports after the change above — the figure tab "still there but
+unresponsive", then "it blinks but the content is still il4.style" — were not a
+second bug. `./start.sh` runs `scripts/run-ink.sh`, which does `npm run build`
+and then `vite preview`: the browser gets a **snapshot of `dist/` taken when the
+server started**, so every edit made afterwards was invisible. `curl` of the
+page settled it in one line — `index.html` pointed at
+`assets/index-DfPEoY7P.js`, a hashed bundle, not at `/src/main.ts`. The old
+bundle's `backToSvg()` had no `styleWrap.hidden = true` at all, which is exactly
+"the tab is there and clicking it does nothing".
+
+`scripts/run-ink.sh` now honours `INK_SERVE=dev`: it skips the build and runs the
+vite dev server on the sources instead, so a browser reload is the current
+working tree. Same port, same OOD URL, same file API; the cost is a slower first
+load. Restart with
+
+```bash
+srun --overlap -n1 --job-name=ink-server /bin/bash -lc \
+  'cd ~/repos/ink-pageedit && INK_SERVE=dev ./start.sh --fg'
+```
+
+and check what is actually being served before debugging behaviour again:
+`curl -s http://$(hostname -f):5173/node/$(hostname -f)/5173/ | grep src=`.
+Dev mode is the right setting while an agent is editing; `INK_SERVE=preview`
+(the default) is the right setting for a server that should not change under
+anyone.
+
+Deviation from the plan: none in the code — the two suspect writers
+(`openText`'s `.style|.bib` branch, `showText()`) were the only ones, and the
+source was already correct. `npx tsc --noEmit` clean, 252 tests green. The
+browser check of the .style → figure tab switch is still owed, now that the
+browser can finally see the code.
+
+## The element tree followed the figure out of svg mode (user report)
+
+With the text view working, the next thing wrong was the panel beside it: switch
+from the figure to `il4.style` and the canvas correctly became the sheet while
+the element tree kept listing the figure's `<g>`s.
+
+Not a new bug — the same old one, still. `#tree-panel`/`#edit-panel`/`#stage`
+were hidden by two rules, `.doc-mode …` and `.refs-mode …`, whose classes were
+toggled inside the doc and refs modules' `onActiveChanged` callbacks. Each mode
+carried its own hide rule, so the third full-width view (the text pane, added
+later) had none. A mode that has to remember to hide the chrome will forget.
+
+Now `App.applyMode()` — which already computes the mode for the toolbar — sets
+one class, `#app.svg-mode`, and a single rule hides the three:
+
+```css
+#app:not(.svg-mode) #stage, #app:not(.svg-mode) #tree-panel,
+#app:not(.svg-mode) #edit-panel { display: none; }
+```
+
+The two module callbacks lost their `classList.toggle` lines (that was their only
+chrome job), and the start screen gains from it: in `empty` mode the tree and
+edit panel are now hidden too instead of sitting there empty. Pinned by a
+`test/layout.test.ts` case that asserts the rule exists for all three panels,
+that the per-mode rules are gone, and that App sets the class — 253 tests green.
+
+## The text pane gets line numbers (user request)
+
+Asked whether `il4.style` is on CodeMirror — it is: `StylePane` has built its own
+`EditorView` all along (vim, history, bracket matching, the L4 rule glow), but it
+was written as a *docked overlay* over the `.md` editor, so it deliberately
+skipped the gutter. Now that it is a file view of its own, that reasoning
+expired: added `lineNumbers()` + `highlightActiveLineGutter()` and the same
+`.cm-lineNumbers .cm-gutterElement` padding the `.md` pane uses, so the two
+editors match. The docked copy in doc mode gets numbers too — same instance.
+
+While in there, the header button said "Save style" while editing `library.bib`;
+it is now "Save", with the tooltip saying what it does (write the file, and
+re-render the preview if a document is open). 253 tests green, no test pinned
+either string.
+
+## A reload lost the .style tab (user report: "is this the design?")
+
+It was — `restorePlan` dropped any `.bib`/`.style` that was not the file on
+screen, with a comment saying those are "single views, not tabs". That was true
+of the pane and false of the file: the strip had a tab for it, so the reload
+quietly closed a file the user had open.
+
+Now the plan carries `text` as well as `tabs` and `figure`, and
+`App.restoreSession` opens it with `show = false`: the file is read, its tab is
+in the strip, and the pane stays behind whatever else is on screen — showing it
+would cover the figure the user was looking at when they refreshed. One pane, so
+the last one wins when both a `.style` and a `.bib` were open. `renderTextTab`
+now keys the tab on "a text file is open" (`textName !== ''`) rather than on the
+pane being visible, which is what made the tab and the screen the same fact.
+
+Known limit, unchanged: refs *mode* is not restored. A `library.bib` that was up
+in the reference manager comes back as a plain text tab, because the session
+records paths, not which view held them. If that bites, the session needs a
+`mode` field rather than a guess from the extension. 254 tests green, three
+`restorePlan` cases now covering the text file.
