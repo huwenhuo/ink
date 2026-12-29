@@ -376,11 +376,8 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 
 /* ---- doc mode (markdown editor + live PDF preview) ---- */
 
-/* toolbar buttons are hidden per-mode by App.applyMode (data-modes);
-   these blocks only hide the SVG-mode panels */
-.doc-mode #stage,
-.doc-mode #tree-panel,
-.doc-mode #edit-panel { display: none; }
+/* toolbar buttons are hidden per-mode by App.applyMode (data-modes), and so are
+   the SVG panels, by the `:not(.svg-mode)` rule above the panel definitions */
 
 .doc-editor {
   position: absolute; inset: 0; z-index: 2;
@@ -480,9 +477,6 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .doc-fit-btns button:hover { background: var(--accent); color: #fff; }
 
 /* refs manager mode */
-.refs-mode #stage,
-.refs-mode #tree-panel,
-.refs-mode #edit-panel { display: none; }
 
 .refs-view { position: absolute; inset: 0; z-index: 2; flex-direction: column; background: var(--chrome-bg); }
 .refs-bar {

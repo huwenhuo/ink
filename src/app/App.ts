@@ -184,7 +184,6 @@ export class App {
       openPath: (path) => void this.openByPath(path),
       status: (t) => this.setStatus(t),
       onActiveChanged: (active) => {
-        document.getElementById('app')?.classList.toggle('doc-mode', active);
         if (active) {
           // tabs are clickable from every mode: entering a doc leaves refs
           // (buffer stays in memory) and the standalone style editor
@@ -204,22 +203,20 @@ export class App {
     this.refs = new RefsModule({
       host,
       status: (t) => this.setStatus(t),
-      onActiveChanged: (active) => {
-        document.getElementById('app')?.classList.toggle('refs-mode', active);
-        this.applyMode();
-      },
+      // nothing mode-independent to do here: applyMode owns the chrome
+      onActiveChanged: () => this.applyMode(),
     });
     this.styleView = new StylePane({
       onSave: async (text) => {
-        if (!(this.link instanceof ServerFileLink)) throw new Error('no file link');
-        const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(this.link.path)}`, {
+        if (!(this.textLink instanceof ServerFileLink)) throw new Error('no file link');
+        const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(this.textLink.path)}`, {
           method: 'POST',
           body: text,
         });
         if (!r.ok) throw new Error(await r.text());
-        this.setStatus(`Saved → ${this.link.path}`);
+        this.setStatus(`Saved → ${this.textLink.path}`);
       },
-      onDirty: () => {},
+      onDirty: () => this.renderTextTab(), // the tab's unsaved dot
       status: (t) => this.setStatus(t),
       onMode: (m) => this.setVimMode(m),
     });
@@ -502,6 +499,15 @@ export class App {
   /** Show only the toolbar controls whose data-modes include the context. */
   private applyMode(): void {
     const mode = this.computeMode();
+    // The figure's content box steps out entirely outside svg mode: the
+    // doc/refs/style views are absolute children of the same scroll port, and
+    // an oversized box would leave scrollbars under the editor (and a leftover
+    // scroll would draw those views shifted).
+    this.stage.root.hidden = mode !== 'svg';
+    // one class for the whole app, so the panels hide for every mode that is
+    // not the figure — including the ones added after this rule was written
+    document.getElementById('app')?.classList.toggle('svg-mode', mode === 'svg');
+    if (mode !== 'svg') this.viewport.resetScroll();
     const chrome = document.querySelectorAll<HTMLElement>('#toolbar [data-modes], #mode-bar');
     for (const el of chrome) {
       el.hidden = !(el.dataset.modes ?? '').split(' ').includes(mode);
