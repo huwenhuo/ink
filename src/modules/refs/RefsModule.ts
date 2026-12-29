@@ -6,7 +6,7 @@
  * macros and every other entry stay byte-identical on save.
  */
 
-import { apiUrl, apiRoots, FileWatcher, ServerFileLink } from '../../core/doc/FileLink';
+import { apiUrl, apiInkwell, apiRoots, FileWatcher, ServerFileLink } from '../../core/doc/FileLink';
 import { appendEntry, editEntry, removeEntry, uniqueKey } from '../cite/bibEdit';
 import {
   bibDisplayAuthor,
@@ -166,7 +166,8 @@ export class RefsModule {
       this.deps.status('refs needs the ink file API (run via start.sh)');
       return;
     }
-    await this.loadPath(`${roots[0]}/inkwell/refs/library.bib`);
+    const inkwell = await apiInkwell().catch(() => `${roots[0]}/inkwell`);
+    await this.loadPath(`${inkwell}/refs/library.bib`);
   }
 
   /** The library on disk, if one has been loaded (session restore reads it). */
