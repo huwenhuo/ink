@@ -18,8 +18,11 @@ import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { autocompletion } from '@codemirror/autocomplete';
+import { lintGutter } from '@codemirror/lint';
 import { getCM, vim } from '@replit/codemirror-vim';
 import { parseStyle, type StyleRule } from '../../../plugins/ink-style';
+import { CHEATSHEET, styleComplete, styleLinter } from './styleHints';
 
 const paneTheme = EditorView.theme({
   '&': { color: '#d7dae0', backgroundColor: 'transparent', height: '100%', fontSize: '12px' },
@@ -70,7 +73,6 @@ export class StylePane {
   readonly element: HTMLDivElement;
   private view: EditorView;
   private head: HTMLDivElement;
-  private fileName: HTMLSpanElement;
   private dirtyMark: HTMLSpanElement;
   private dirty = false;
   private savedText = '';
@@ -84,10 +86,21 @@ export class StylePane {
     this.element.className = 'doc-style';
     this.element.hidden = true;
 
+    // no filename here: the tab strip already says which file this is. The
+    // row is the .style file's own little toolbar: cheat sheet, Save, dirty.
     this.head = document.createElement('div');
     this.head.className = 'doc-style-head';
-    this.fileName = document.createElement('span');
-    this.fileName.className = 'doc-style-name';
+    const helpBtn = document.createElement('button');
+    helpBtn.type = 'button';
+    helpBtn.textContent = '?';
+    helpBtn.title = 'the .style dialect — selectors, properties, values';
+    const help = document.createElement('pre');
+    help.className = 'doc-style-help';
+    help.hidden = true;
+    help.textContent = CHEATSHEET;
+    helpBtn.addEventListener('click', () => {
+      help.hidden = !help.hidden;
+    });
     this.dirtyMark = document.createElement('span');
     this.dirtyMark.className = 'doc-style-dirty';
     const saveBtn = document.createElement('button');
@@ -96,7 +109,7 @@ export class StylePane {
     saveBtn.textContent = 'Save';
     saveBtn.title = 'write the file — and re-render the preview if a document is open (Ctrl+S)';
     saveBtn.addEventListener('click', () => void this.save());
-    this.head.append(this.fileName, this.dirtyMark, saveBtn);
+    this.head.append(helpBtn, this.dirtyMark, saveBtn);
 
     this.view = new EditorView({
       parent: this.element,
@@ -113,6 +126,9 @@ export class StylePane {
           bracketMatching(),
           syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           EditorView.lineWrapping,
+          autocompletion({ override: [styleComplete], activateOnTyping: true }),
+          styleLinter,
+          lintGutter(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           vim(),
           paneTheme,
@@ -142,7 +158,7 @@ export class StylePane {
         ],
       }),
     });
-    this.element.append(this.head, this.view.dom);
+    this.element.append(this.head, help, this.view.dom);
   }
 
   get shown(): boolean {
@@ -168,7 +184,7 @@ export class StylePane {
   load(name: string, text: string): void {
     this.text = text;
     this.savedText = text;
-    this.fileName.textContent = name;
+    this.element.title = name; // the tab strip shows the name; this is the tooltip
     this.rules = parseStyle(text).rules;
     this.highlight = [];
     this.setDirty(false);

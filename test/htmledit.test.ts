@@ -176,7 +176,7 @@ describe('HtmlEdit blocks', () => {
 });
 
 describe('buildCss (.style → scoped CSS)', () => {
-  it('maps text size/font and page paper to the page column', () => {
+  it('maps text size/font to the page column but ignores paper and margin', () => {
     const css = buildCss({
       styles: { text: { size: '10pt', font: 'Yale 2024' } },
       page: { size: 'a4', margin: '1in, 0.8in' },
@@ -184,8 +184,9 @@ describe('buildCss (.style → scoped CSS)', () => {
     expect(css).toContain('.he-page {');
     expect(css).toContain('font-size: 10pt');
     expect(css).toContain('font-family: "Yale 2024", Georgia, serif');
-    expect(css).toContain('width: min(100%, 794px)'); // A4
-    expect(css).toContain('padding: 96px 77px'); // 1in y, 0.8in x
+    // the edit column is compact on purpose: real margins belong to page|pdf
+    expect(css).not.toContain('padding');
+    expect(css).not.toContain('794px');
   });
 
   it('merges heading base with the level override', () => {

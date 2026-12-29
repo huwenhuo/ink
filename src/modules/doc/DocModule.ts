@@ -1,4 +1,14 @@
-import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '../../core/doc/FileLink';
+import {
+  apiUrl,
+  apiExists,
+  apiInkwell,
+  apiRoots,
+  apiWriteFile,
+  FileWatcher,
+  ServerFileLink,
+  type FileLink,
+} from '../../core/doc/FileLink';
+import { styleTemplate } from '../../core/doc/templates';
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { PagePreview, type PageImgData, type ParaData } from './PagePreview';
@@ -348,6 +358,9 @@ export class DocModule {
     // stash BEFORE this.name/this.link change — stash() reads both to find
     // and update the outgoing tab's record
     if (!same) this.stash();
+    // the tab a new one should land beside (Chrome inserts right of the
+    // tab you opened from) — same lookup must happen before the switch too
+    const fromKey = this.active ? this.openDocs.find((d) => this.isActiveTab(d))?.key ?? null : null;
     this.root.style.display = 'flex';
     this.deps.onActiveChanged(true);
     this.name = name;
@@ -388,7 +401,7 @@ export class DocModule {
     void this.loadBib(text);
     void this.loadStyle(text);
     void this.compile('pdf');
-    this.registerTab(name, link, this.editor.value);
+    this.registerTab(name, link, this.editor.value, fromKey);
     this.editor.focus();
   }
 
@@ -409,12 +422,15 @@ export class DocModule {
     }
   }
 
-  private registerTab(name: string, link: FileLink | null, text: string): void {
+  private registerTab(name: string, link: FileLink | null, text: string, afterKey: string | null): void {
     const key = DocModule.tabKey(link, name);
     let t = this.openDocs.find((d) => d.key === key);
     if (!t) {
       t = { key, link, name, text, dirty: false };
-      this.openDocs.push(t);
+      // Chrome-style: a new tab lands just right of the tab it was opened
+      // from; with no doc on screen (svg/style mode) it goes to the end.
+      const ai = afterKey === null ? -1 : this.openDocs.findIndex((d) => d.key === afterKey);
+      this.openDocs.splice(ai >= 0 ? ai + 1 : this.openDocs.length, 0, t);
     }
     t.link = link;
     t.name = name;
@@ -493,6 +509,7 @@ export class DocModule {
         /* save() reports; the tab still closes */
       }
     }
+    const idx = this.openDocs.findIndex((d) => d.key === t.key);
     this.openDocs = this.openDocs.filter((d) => d.key !== t.key);
     // closing the last-active tab while doc mode is backgrounded just
     // removes it — the user stays in the figure editor, no surprise re-entry
@@ -500,7 +517,9 @@ export class DocModule {
       this.active &&
       (t.link === this.link || (this.link === null && t.key === DocModule.tabKey(null, this.name)))
     ) {
-      const next = this.openDocs[this.openDocs.length - 1];
+      // Chrome: land on the right neighbor (same index after the removal),
+      // or the left one when closing the last tab
+      const next = this.openDocs[Math.min(idx, this.openDocs.length - 1)];
       if (next) await this.switchTo(next);
       else {
         this.exit();
@@ -591,7 +610,7 @@ export class DocModule {
     if (activeHidden) this.tabBar.append(this.tabEl(activeHidden));
   }
 
-  /** Create <repo>/inkwell/doc/<name>.md from the Nature or slides template and edit it. */
+  /** Create <inkwell>/doc/<name>.md from the Nature or slides template and edit it. */
   async newDoc(kind: 'nature' | 'slides' = 'nature'): Promise<void> {
     const asked = prompt(`New ${kind === 'slides' ? 'slide deck' : 'document'} name (letters, digits, - and _):`, kind === 'slides' ? 'slides' : 'report');
     if (!asked) return;
@@ -605,11 +624,14 @@ export class DocModule {
       this.deps.status('New doc needs the ink file API (run via start.sh)');
       return;
     }
-    const path = `${roots[0]}/inkwell/doc/${safe}.md`;
+    const inkwell = await apiInkwell().catch(() => `${roots[0]}/inkwell`);
+    const path = `${inkwell}/doc/${safe}.md`;
+    const stylePath = `${inkwell}/doc/${safe}.style`;
     const template = kind === 'slides'
       ? `---
 title: ${safe.replace(/[_-]/g, ' ')}
 style: slides
+stylesheet: ${safe}.style
 csl: nature.csl
 bibliography: ../refs/library.bib
 ---
@@ -627,6 +649,7 @@ Export with the Export PPTX button.
       : `---
 title: ${safe.replace(/[_-]/g, ' ')}
 style: nature
+stylesheet: ${safe}.style
 csl: nature.csl
 bibliography: ../refs/library.bib
 pages-max: 4
@@ -651,13 +674,18 @@ Includes: a line \`!INCLUDE[methods.md]\` splices that file in at render
 time (relative to this doc; never edited on disk).
 `;
     try {
+      // the house rule: a new md gets its .style companion (never clobbering
+      // one that is already there — same-name recreate keeps the old rules)
+      if (!(await apiExists(stylePath))) {
+        await apiWriteFile(stylePath, styleTemplate(safe));
+      }
       const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(path)}`, { method: 'POST', body: template });
       if (!r.ok) {
         this.deps.status(`Create failed: ${(await r.text()).slice(0, 120)}`);
         return;
       }
       this.enter(`${safe}.md`, template, new ServerFileLink(path));
-      this.deps.status(`Created ${path}`);
+      this.deps.status(`Created ${path} + ${safe}.style`);
     } catch (err) {
       this.deps.status(`Create failed: ${String(err)}`);
     }

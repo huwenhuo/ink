@@ -652,10 +652,17 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   display: flex; align-items: center; gap: 8px; padding: 6px 10px;
   border-bottom: 1px solid #3a4048; font-size: 12px; color: #e6e8ec;
 }
-.doc-style-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d9a05b; }
-.doc-style-dirty { color: #e0b45f; }
+/* no name in the head — the tab strip owns the name; dirty pushes right */
+.doc-style-dirty { color: #e0b45f; margin-left: auto; }
 .doc-style-head button { font-size: 11px; padding: 2px 8px; }
 .doc-style .cm-editor { flex: 1; min-height: 0; }
+/* the `?` cheat sheet: a card over the top of the editor, scrollable */
+.doc-style-help {
+  margin: 0; padding: 10px 12px; font: 11px/1.55 ui-monospace, monospace;
+  color: #cfd3da; background: rgba(28, 31, 36, 0.98);
+  border-bottom: 1px solid #565c66; white-space: pre-wrap;
+  max-height: 55%; overflow: auto;
+}
 
 /* L3 place panel: pin figures to page corners (writes at: rules to .style) */
 /* ---- doc tabs: opened docs, inline in the toolbar after 📚 ---- */
@@ -671,7 +678,19 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   max-width: 150px; user-select: none; flex: none;
 }
 .doc-tab:hover { background: #2a2e33; }
+/* `.on` = current in its kind; the ACCENT = on screen, and only the kind
+   matching #app[data-mode] gets it — doc tabs stay "current" while the
+   figure or the style pane covers the editor, and must not shout then */
 .doc-tab.on { background: #2e3238; color: #e6e8ec; border-color: #4a505a; }
+#app[data-mode="svg"] #svg-tab .doc-tab.on,
+#app[data-mode="doc"] #doc-tabs .doc-tab.on,
+#app[data-mode="style"] #text-tab .doc-tab.on {
+  background: #33383f; color: #ffffff; border-color: #d97c34;
+  box-shadow: 0 0 0 1px rgba(217, 124, 52, 0.25);
+}
+#app[data-mode="svg"] #svg-tab .doc-tab.on:hover,
+#app[data-mode="doc"] #doc-tabs .doc-tab.on:hover,
+#app[data-mode="style"] #text-tab .doc-tab.on:hover { background: #3a4048; }
 .doc-tab .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-tab .dot { color: #d97c34; font-size: 9px; }
 .doc-tab .x {

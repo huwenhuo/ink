@@ -368,17 +368,71 @@ export class App {
     window.addEventListener('pagehide', () => this.writeSession());
 
     this.applyMode(); // initial toolbar = "empty" until a file opens
-    // ./start.sh FIG.svg appends ?open=/abs/path to the URL; otherwise put back
-    // what this browser had open (JupyterLab-style).
+    // ./start.sh FIG.svg appends ?open=/abs/path to the URL (one per file);
+    // otherwise put back what this browser had open (JupyterLab-style).
     const params = new URLSearchParams(window.location.search);
-    const autoOpen = params.get('open');
+    const autoOpen = params.getAll('open').filter((p) => RESTORABLE.test(p));
     const saved = parseSession(
       localStorage.getItem(SESSION_KEY),
       localStorage.getItem(LEGACY_KEY), // the old one-path entry, read once
     );
     localStorage.removeItem(LEGACY_KEY);
-    if (autoOpen && RESTORABLE.test(autoOpen)) void this.openByPath(autoOpen);
-    else if (saved) void this.restoreSession(saved);
+    if (params.has('open')) void this.autoOpen(autoOpen);
+    else void this.restoreFromServer(saved);
+  }
+
+  /**
+   * Restore the tab strip from the server's copy of the session when there
+   * is one — that is what makes the open files follow the user to another
+   * computer — and fall back to this browser's localStorage when the server
+   * has no session file yet (or the file API is off). An empty session on
+   * the server is a deliberate blank: restore nothing, do not resurrect the
+   * local copy.
+   */
+  private async restoreFromServer(local: Session | null): Promise<void> {
+    try {
+      const r = await fetch(apiUrl('session'));
+      if (r.ok) {
+        const text = await r.text();
+        if (text.trim() !== 'null') {
+          const data: unknown = JSON.parse(text);
+          if (data && typeof data === 'object' && Array.isArray((data as { open?: unknown }).open) &&
+              ((data as { open: unknown[] }).open.length === 0)) {
+            return; // blank on purpose
+          }
+          const s = parseSession(text, null) ?? local;
+          if (s) void this.restoreSession(s);
+          return;
+        }
+      }
+    } catch {
+      // no server session (or no file API) — localStorage decides
+    }
+    if (local) void this.restoreSession(local);
+  }
+
+  /**
+   * `./start.sh DIR a.md figure.svg` opens all those files in this one editor
+   * — the internal tab strip is the point, not a pile of browser tabs — and
+   * lands on the first, the file you named first. The names arrive either as
+   * `?open=/abs/path` params or, when the URL is the short bare `?open` that
+   * start.sh prints (terminal links break when they wrap), by asking the
+   * server what it was launched with.
+   */
+  private async autoOpen(paths: string[]): Promise<void> {
+    if (paths.length === 0) {
+      try {
+        const r = await fetch(apiUrl('launch'));
+        if (r.ok) {
+          const list: unknown = await r.json();
+          if (Array.isArray(list)) paths = list.filter((p): p is string => typeof p === 'string' && RESTORABLE.test(p));
+        }
+      } catch {
+        // no launch list — nothing to open
+      }
+    }
+    for (const p of paths) await this.openByPath(p);
+    if (paths.length > 1) await this.openByPath(paths[0]);
   }
 
   /**
@@ -428,8 +482,13 @@ export class App {
   /** Cheap enough to write on every open as well as when the page goes away. */
   private writeSession(): void {
     const s = this.sessionState();
+    const json = serializeSession(s);
     if (s.open.length === 0) localStorage.removeItem(SESSION_KEY);
-    else localStorage.setItem(SESSION_KEY, serializeSession(s));
+    else localStorage.setItem(SESSION_KEY, json);
+    // mirror to the server (inkwell/session.json): the open set should
+    // survive a change of computer, not just a reload. keepalive so the
+    // final write from pagehide/beforeunload still goes out.
+    void fetch(apiUrl('session'), { method: 'POST', body: json, keepalive: true }).catch(() => {});
   }
 
   openText(name: string, text: string, link: FileLink | null = null, show = true): void {
@@ -507,6 +566,9 @@ export class App {
     // one class for the whole app, so the panels hide for every mode that is
     // not the figure — including the ones added after this rule was written
     document.getElementById('app')?.classList.toggle('svg-mode', mode === 'svg');
+    // and the exact mode, so CSS can light exactly one tab: doc tabs mark the
+    // current doc even while the figure or the style pane is on screen
+    document.getElementById('app')?.setAttribute('data-mode', mode);
     if (mode !== 'svg') this.viewport.resetScroll();
     const chrome = document.querySelectorAll<HTMLElement>('#toolbar [data-modes], #mode-bar');
     for (const el of chrome) {

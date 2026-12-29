@@ -1,15 +1,31 @@
 /**
  * Persistent left file explorer: allowed roots (from the file API), lazy
  * directory tree, .svg/.md/.bib clickable, everything else hidden.
- * Defaults to the repo root, remembers the last folder across reloads.
+ * Defaults to the first root, remembers the last folder across reloads.
+ * ＋ creates a new file in the shown folder (a .md brings its .style).
  * The modal FileBrowser stays for "Open path…"; this is the always-there
  * companion.
  */
 
-import { apiRoots, listDir, type DirListing } from '../core/doc/FileLink';
+import { apiExists, apiInkwell, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
+import { SVG_TEMPLATE, styleTemplate } from '../core/doc/templates';
 import { makeSplitter } from './splitter';
 
 const LS_KEY = 'ink.filePanel.dir.v2'; // v2: default changed from <root>/tm to repo root
+
+const NAME_RE = /\.(md|markdown|svg|bib|style)$/i;
+
+/** Frontmatter follows the house conventions (il4.md, report.md). */
+async function mdTemplate(stem: string, styleName: string, dir: string): Promise<string> {
+  const title = stem.replace(/[-_]/g, ' ');
+  let bib = '';
+  try {
+    bib = `bibliography: ${relpath(dir, `${await apiInkwell()}/refs/library.bib`)}\n`;
+  } catch {
+    // no server inkwell (file API off) — a doc without a library is still a doc
+  }
+  return `---\ntitle: ${title}\nstyle: nature\nstylesheet: ${styleName}\n${bib}---\n\n# ${title}\n\n`;
+}
 
 export class FilePanel {
   private root: HTMLElement;
@@ -46,6 +62,7 @@ export class FilePanel {
         this.cache.clear();
         this.render();
       }),
+      mkBtn('＋', 'new file here — .md also gets its .style companion', () => void this.newFile()),
       mkBtn('⌂', 'root at the open file’s folder', () => this.rootAtActive()),
     );
     this.treeEl = document.createElement('div');
@@ -108,6 +125,47 @@ export class FilePanel {
   private rootAtActive(): void {
     if (!this.active) return;
     void this.setBase(this.active.slice(0, this.active.lastIndexOf('/')) || '/');
+  }
+
+  /**
+   * ＋ button: create a file in the shown folder and open it. A `.md` gets
+   * the full start the docs here use — frontmatter pointing at a companion
+   * `.style` (created alongside, unless one is already there) and at the
+   * inkwell's library by relative path. Nothing is ever overwritten: an
+   * existing name just stops the flow.
+   */
+  private async newFile(): Promise<void> {
+    if (!this.base) return;
+    const asked = prompt(`New file in ${this.base} — name.md / .svg / .style / .bib:`, 'untitled.md');
+    if (!asked || !asked.trim()) return;
+    const askedTrim = asked.trim();
+    const name = NAME_RE.test(askedTrim) ? askedTrim : `${askedTrim}.md`;
+    const path = `${this.base}/${name}`;
+    const stem = name.replace(/\.[^.]+$/, '');
+    if (await apiExists(path)) {
+      alert(`${name} already exists — pick another name.`);
+      return;
+    }
+    try {
+      if (/\.(md|markdown)$/i.test(name)) {
+        const stylePath = `${this.base}/${stem}.style`;
+        if (!(await apiExists(stylePath))) await apiWriteFile(stylePath, styleTemplate(stem));
+        await apiWriteFile(path, await mdTemplate(stem, `${stem}.style`, this.base));
+      } else if (/\.svg$/i.test(name)) {
+        await apiWriteFile(path, SVG_TEMPLATE);
+      } else if (/\.style$/i.test(name)) {
+        await apiWriteFile(path, styleTemplate(stem));
+      } else {
+        await apiWriteFile(path, `% ${name} — Ink reference library\n`);
+      }
+    } catch (err) {
+      alert(`create failed: ${String(err)}`);
+      return;
+    }
+    this.cache.delete(this.base);
+    await this.ensure(this.base);
+    this.render();
+    this.onPick(path);
   }
 
   // right-click menu: make any folder the tree root (no more whole-tree view)
