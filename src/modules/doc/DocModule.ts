@@ -2,7 +2,7 @@ import { apiUrl, apiRoots, FileWatcher, ServerFileLink, type FileLink } from '..
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { PagePreview, type PageImgData, type ParaData } from './PagePreview';
-import { HtmlEdit, type RenderOpts } from './HtmlEdit';
+import { HtmlEdit, type RenderOpts, type SurfaceBlock } from '../../surface';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
 import { anchorOf, listAnchors, reanchorFigure, stripPlacement } from './mdAnchors';
@@ -264,7 +264,9 @@ export class DocModule {
     this.iframe.className = 'doc-pdf';
     this.pageView = new PagePreview((p) => this.pickPara(p));
     this.htmlEdit = new HtmlEdit({
-      onSplice: (start, end, newMd) => {
+      // a content edit from the surface: splice the .md buffer (the .style
+      // has its own owner, the Style pane — the two never mix)
+      spliceMd: (start, end, newMd) => {
         const v = this.editor.value;
         if (v.slice(start, end) === newMd) return;
         this.editor.value = v.slice(0, start) + newMd + v.slice(end);
@@ -278,7 +280,9 @@ export class DocModule {
         return `${apiUrl('file')}?path=${encodeURIComponent(resolveRel(dir, rel))}`;
       },
       // the Edit view renders fonts/sizes/placement from the same .style the
-      // typst backend consumes (one source, two renderers)
+      // typst backend consumes (one source, two renderers). This assignment
+      // is also the drift guard: the surface declares HtmlStyle locally, so
+      // renaming or retyping a mirrored field in parseStyle fails tsc here.
       style: () => parseStyle(this.stylePane.current),
     });
     this.viewSeg = document.createElement('div');
@@ -360,7 +364,7 @@ export class DocModule {
       this.pageByBlock = undefined;
       this.pageCount = 0;
       this.compiledText = '';
-      this.htmlEdit.render(text, this.editOpts()); // honest even while hidden
+      this.htmlEdit.render(text, this.editBlocks(text), this.editOpts()); // honest even while hidden
       // the old doc's render must not linger: blank it and say what's coming
       this.iframe.src = 'about:blank';
       this.errBox.hidden = true;
@@ -370,7 +374,7 @@ export class DocModule {
     } else if (!this.dirty) {
       this.editor.value = text;
       this.savedText = text;
-      this.htmlEdit.render(text, this.editOpts());
+      this.htmlEdit.render(text, this.editBlocks(text), this.editOpts());
     } else {
       this.deps.status(`${name} changed on disk, but you have unsaved edits — Ctrl+S to overwrite, or reload to discard`);
     }
@@ -415,6 +419,48 @@ export class DocModule {
     t.link = link;
     t.name = name;
     if (!t.dirty) t.text = text;
+    this.renderTabs();
+  }
+
+  /** Close every tab — the start screen. `exit()` only leaves the view and
+   *  keeps the strip, which is right for switching modes and wrong for Close. */
+  closeAll(): void {
+    this.openDocs = [];
+    this.renderTabs();
+  }
+
+  /** Server paths of every tab, strip order. A new unsaved doc has no path and
+   *  cannot be restored, so it is simply not in the list. */
+  get openPaths(): string[] {
+    return this.openDocs
+      .map((d) => (d.link instanceof ServerFileLink ? d.link.path : null))
+      .filter((p): p is string => p !== null);
+  }
+
+  /** The tab on screen, or null while another mode is showing. */
+  get activePath(): string | null {
+    return this.active && this.link instanceof ServerFileLink ? this.link.path : null;
+  }
+
+  /**
+   * Rebuild the strip after a reload without entering anything: entering
+   * compiles, and a typst compile per doc at startup is the slowest possible
+   * way to say "open". The text is still read now — a tab holding an empty
+   * buffer would be one Ctrl+S away overwriting the real file, and a file that
+   * cannot be read any more is not a tab worth restoring.
+   */
+  async restoreTabs(paths: string[]): Promise<void> {
+    for (const p of paths) {
+      const name = p.replace(/^.*\//, '');
+      const link = new ServerFileLink(p);
+      const key = DocModule.tabKey(link, name);
+      if (this.openDocs.some((d) => d.key === key)) continue;
+      try {
+        this.openDocs.push({ key, link, name, text: await link.read(), dirty: false });
+      } catch {
+        /* gone from disk */
+      }
+    }
     this.renderTabs();
   }
 
@@ -1047,7 +1093,10 @@ time (relative to this doc; never edited on disk).
     this.updateRefOptions();
     // keep the HTML edit view in step with source-pane typing (HtmlEdit
     // defers if the caret is inside a block, so this never fights the user)
-    if (this.view === 'edit') this.htmlEdit.syncSoon(this.editor.value, this.editOpts());
+    if (this.view === 'edit') {
+      const md = this.editor.value;
+      this.htmlEdit.syncSoon(md, this.editBlocks(md), this.editOpts());
+    }
   }
 
   /** Labels the `#…` completion offers: every `{#fig:x}`/`{#sec:x}`/… in
@@ -1111,7 +1160,7 @@ time (relative to this doc; never edited on disk).
         this.pageByBlock = new Map(
           (j.paras ?? []).map((p) => [p.i, Math.min(...p.rects.map((r2) => r2.page), 99)]),
         );
-        if (this.view === 'edit') this.htmlEdit.syncSoon(text, this.editOpts());
+        if (this.view === 'edit') this.htmlEdit.syncSoon(text, this.editBlocks(text), this.editOpts());
         if (!this.placeBox.hidden) this.renderPlace();
         this.renderBtn?.classList.remove('stale');
         this.updateTitle();
@@ -1144,8 +1193,14 @@ time (relative to this doc; never edited on disk).
   private setView(v: 'pages' | 'pdf' | 'edit'): void {
     this.view = v;
     localStorage.setItem('ink.doc.view', v);
-    if (v === 'edit') this.htmlEdit.render(this.editor.value, this.editOpts());
+    if (v === 'edit') this.htmlEdit.render(this.editor.value, this.editBlocks(this.editor.value), this.editOpts());
     this.applyView();
+  }
+
+  /** The surface renders whatever blocks the host hands it: block scanning
+   *  is markdown knowledge, so it stays here rather than in the package. */
+  private editBlocks(md: string): SurfaceBlock[] {
+    return listAnchors(md);
   }
 
   /** page-break options for the Edit view, from the last compile */
@@ -1244,7 +1299,7 @@ time (relative to this doc; never edited on disk).
       this.editor.value = text;
       this.savedText = text;
       this.setDirty(false);
-      this.htmlEdit.render(text, this.editOpts());
+      this.htmlEdit.render(text, this.editBlocks(text), this.editOpts());
       void this.compile('pdf');
       this.deps.status(`Reloaded ${this.name} (changed on disk)`);
     } catch {
