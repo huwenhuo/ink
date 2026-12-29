@@ -18,65 +18,82 @@
         <button id="btn-files" type="button" data-modes="svg empty doc refs style" title="File panel (\)">📁</button>
         <button id="btn-save" type="button" data-modes="svg doc style" title="Save (Ctrl+S)">Save</button>
         <button id="btn-close" type="button" data-modes="svg doc refs style" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
-        <button id="btn-doc" type="button" data-modes="svg doc refs" title="New markdown document (Nature-style, live PDF preview)">¶</button>
-        <button id="btn-refs" type="button" data-modes="svg doc refs" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
+        <!-- ¶ and 📚 are app-level entries, not tools of one file: they stay
+             available while a .style/.bib text view is up, so opening a sheet
+             doesn't look like it closed everything -->
+        <button id="btn-doc" type="button" data-modes="svg doc refs style" title="New markdown document (Nature-style, live PDF preview)">¶</button>
+        <button id="btn-refs" type="button" data-modes="svg doc refs style" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
         <!-- unified switcher: the open figure (App.renderSvgTab) + open markdown
              docs (DocModule.renderTabs); persistent across all editing modes -->
         <span id="svg-tab" class="doc-tabs"></span>
         <span id="doc-tabs" class="doc-tabs"></span>
+        <!-- a .style/.bib opened as a plain text file: its own tab, so the
+             strip still says what is open (it is a view, not a document) -->
+        <span id="text-tab" class="doc-tabs"></span>
         <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
       </header>
-      <!-- second row: the current mode's tools (svg here; doc mode carries its
-           own .doc-toolbar inside the pane, at this same level) -->
-      <div id="mode-bar" data-modes="svg">
-        <button id="btn-text" type="button" title="Add text / panel letters: click where it should start">T</button>
-        <button id="btn-rect" type="button" title="Draw rectangle (drag; Shift = square)">▭</button>
-        <button id="btn-ellipse" type="button" title="Draw ellipse (drag; Shift = circle)">◯</button>
-        <button id="btn-line" type="button" title="Draw line (drag; Shift = 45° steps)">╱</button>
-        <button id="btn-nodes" type="button" title="Edit path nodes of the selected path (N)">N</button>
-        <button id="btn-recover" type="button" title="Convert outline-text paths (PDF imports) into editable &lt;text&gt; — double-click results to fix typos">A⇝</button>
-        <button id="btn-tiff" type="button" title="Rasterize the open SVG at 300 dpi TIFF (journal submission) — saved next to the file">TIFF</button>
-        <span class="sep"></span>
-        <button id="btn-open-local" type="button" title="Open a local file with live reload (Chrome/Edge)" hidden>Open local…</button>
-        <button id="btn-zoom-out" type="button" title="Zoom out (-)">−</button>
-        <span id="zoom-label">100%</span>
-        <button id="btn-zoom-in" type="button" title="Zoom in (+)">+</button>
-        <button id="btn-fit" type="button" title="Zoom to fit (0)">Fit</button>
-      </div>
       <div id="workspace">
         <aside id="file-panel"></aside>
-        <aside id="tree-panel"></aside>
-        <main id="stage-host">
-          <div id="empty-hint">
-            <div class="start-card">
-              <div class="start-logo">Ink<span>.</span></div>
-              <p class="start-sub">Figures · Documents · Slides · References</p>
-              <div class="start-grid">
-                <button id="start-svg" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-                  <b>Edit a figure</b>
-                  <small>Open or drop an .svg — text, shapes, path nodes, live reload</small>
-                </button>
-                <button id="start-doc" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>
-                  <b>Write a document</b>
-                  <small>Markdown with live PDF preview, citations, Nature style</small>
-                </button>
-                <button id="start-slides" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3M7 21l5-5 5 5"/></svg>
-                  <b>Make slides</b>
-                  <small>16:9 deck from markdown, one slide per heading, PPTX export</small>
-                </button>
-                <button id="start-refs" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
-                  <b>Reference library</b>
-                  <small>library.bib — tags, DOI &amp; PubMed import, cite while writing</small>
-                </button>
-              </div>
-              <p class="start-drop">or drop a <code>.svg</code> / <code>.md</code> file · browse with <code>📁</code> · commands with <code>`</code></p>
-            </div>
+        <!-- the stage column: a mode's tool row sits above the panes it drives
+             and starts right of the folder panel — the same x doc mode's
+             .doc-toolbar uses, so switching svg↔doc doesn't shift it -->
+        <div id="stage-col">
+          <div id="mode-bar" data-modes="svg">
+            <!-- panel chrome leads the row, set apart from the tools: the tree
+                 is svg-only, so it lives in the svg row (which is itself gated
+                 to svg mode) rather than in the app-wide toolbar -->
+            <button id="btn-tree" type="button" title="Element tree (E)">E</button>
+            <button id="btn-edit" type="button" title="Edit panel (P)">P</button>
+            <span class="sep"></span>
+            <button id="btn-text" type="button" title="Add text / panel letters: click where it should start">T</button>
+            <button id="btn-rect" type="button" title="Draw rectangle (drag; Shift = square)">▭</button>
+            <button id="btn-ellipse" type="button" title="Draw ellipse (drag; Shift = circle)">◯</button>
+            <button id="btn-line" type="button" title="Draw line (drag; Shift = 45° steps)">╱</button>
+            <button id="btn-nodes" type="button" title="Edit path nodes of the selected path (N)">N</button>
+            <button id="btn-recover" type="button" title="Convert outline-text paths (PDF imports) into editable &lt;text&gt; — double-click results to fix typos">A⇝</button>
+            <button id="btn-tiff" type="button" title="Rasterize the open SVG at 300 dpi TIFF (journal submission) — saved next to the file">TIFF</button>
+            <span class="sep"></span>
+            <button id="btn-open-local" type="button" title="Open a local file with live reload (Chrome/Edge)" hidden>Open local…</button>
+            <button id="btn-zoom-out" type="button" title="Zoom out (-)">−</button>
+            <span id="zoom-label">100%</span>
+            <button id="btn-zoom-in" type="button" title="Zoom in (+)">+</button>
+            <button id="btn-fit" type="button" title="Zoom to fit (0)">Fit</button>
           </div>
-        </main>
+          <div id="panes">
+            <aside id="tree-panel"></aside>
+            <main id="stage-host">
+              <div id="empty-hint">
+                <div class="start-card">
+                  <div class="start-logo">Ink<span>.</span></div>
+                  <p class="start-sub">Figures · Documents · Slides · References</p>
+                  <div class="start-grid">
+                    <button id="start-svg" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                      <b>Edit a figure</b>
+                      <small>Open or drop an .svg — text, shapes, path nodes, live reload</small>
+                    </button>
+                    <button id="start-doc" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>
+                      <b>Write a document</b>
+                      <small>Markdown with live PDF preview, citations, Nature style</small>
+                    </button>
+                    <button id="start-slides" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3M7 21l5-5 5 5"/></svg>
+                      <b>Make slides</b>
+                      <small>16:9 deck from markdown, one slide per heading, PPTX export</small>
+                    </button>
+                    <button id="start-refs" type="button">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
+                      <b>Reference library</b>
+                      <small>library.bib — tags, DOI &amp; PubMed import, cite while writing</small>
+                    </button>
+                  </div>
+                  <p class="start-drop">or drop a <code>.svg</code> / <code>.md</code> file · browse with <code>📁</code> · commands with <code>`</code></p>
+                </div>
+              </div>
+            </main>
+          </div><!-- /#panes -->
+        </div><!-- /#stage-col -->
         <aside id="edit-panel"></aside>
       </div>
       <div id="command-bar">

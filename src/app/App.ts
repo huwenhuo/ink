@@ -317,7 +317,7 @@ export class App {
       if (isInField(e.target)) return; // typing in inputs / CodeMirror (vim!)
       if (e.key === '\\') {
         e.preventDefault();
-        this.toggleFiles();
+        this.togglePanel('files-off');
         return;
       }
       if (e.key === '`') {
@@ -505,30 +505,47 @@ export class App {
     if (m) el.textContent = m;
   }
 
-  private toggleFiles(): void {
-    document.getElementById('app')?.classList.toggle('files-off');
+  /**
+   * All three panels are chrome, not content, and all three hide the same way:
+   * one `*-off` class on #app (app.css), each with its own name so the toggles
+   * stay independent.
+   */
+  private togglePanel(offClass: 'files-off' | 'tree-off' | 'edit-off'): void {
+    document.getElementById('app')?.classList.toggle(offClass);
+  }
+
+  /** Pick a library from the browser: refs draws over the canvas, and the text
+   *  pane is the topmost pane, so it has to step out or the library opens
+   *  underneath it — visible only as a toolbar that no longer matches. */
+  private openLibrary(path: string): void {
+    this.styleWrap.hidden = true;
+    void this.refs.openPicked(path);
   }
 
   private async toggleRefs(): Promise<void> {
-    if (!this.refs.active) this.docs.exit();
+    if (!this.refs.active) {
+      this.docs.exit();
+      // refs draws over the canvas too, and the text pane is the topmost of the
+      // three — leave it up and the library would open underneath it
+      this.styleWrap.hidden = true;
+    }
     await this.refs.toggle();
   }
 
-  /** Only real work files get restored on reload — not app chrome like
-   *  index.html/package.json, which the file panel happily lists. */
-  private static readonly RESTORABLE = /\.(md|markdown|svg|bib|style)$/i;
-
   /** Close the open file: back to the start screen, watcher off, and the
-   *  session-restore entry is removed so it does not come back next time. */
+   *  session entry rewritten so none of it comes back next time. */
   closeFile(): void {
     const name = this.docName.textContent || this.link?.label || '';
     if ((this.docs.unsaved || this.refs.unsaved || this.styleView.unsaved) &&
         !window.confirm(`${name ? `${name}: ` : ''}unsaved changes — close anyway?`)) return;
     this.nodes.exit();
     this.docs.exit();
+    this.docs.closeAll(); // "Closed" means the whole strip, not just the view
     this.refs.exit();
     this.styleWrap.hidden = true;
     this.styleView.clear();
+    this.textLink = null;
+    this.textName = '';
     this.setLink(null); // stops the FileWatcher
     this.doc.clear();
     this.stage.setDocument(null);
@@ -725,7 +742,9 @@ export class App {
       .addEventListener('click', () => void this.recover.convertAll());
     document.getElementById('btn-tiff')!.addEventListener('click', () => void this.exportTiff());
     document.getElementById('btn-doc')!.addEventListener('click', () => void this.docs.newDoc());
-    document.getElementById('btn-files')!.addEventListener('click', () => this.toggleFiles());
+    document.getElementById('btn-files')!.addEventListener('click', () => this.togglePanel('files-off'));
+    document.getElementById('btn-tree')!.addEventListener('click', () => this.togglePanel('tree-off'));
+    document.getElementById('btn-edit')!.addEventListener('click', () => this.togglePanel('edit-off'));
     document.getElementById('btn-refs')!.addEventListener('click', () => void this.toggleRefs());
     // start-screen cards (empty state)
     document.getElementById('start-svg')!.addEventListener('click', () => this.fileInput.click());
@@ -887,11 +906,15 @@ export class App {
         this.selection.clear();
       } else if (key === 'n') {
         this.nodes.toggle();
+      } else if (key === 'e') {
+        this.togglePanel('tree-off');
+      } else if (key === 'p') {
+        this.togglePanel('edit-off');
       } else if (key === '+' || key === '=') {
-        const { width, height } = this.stage.stageSize;
+        const { width, height } = this.stage.visibleSize;
         this.viewport.zoomCenter(width, height, 1.25);
       } else if (key === '-') {
-        const { width, height } = this.stage.stageSize;
+        const { width, height } = this.stage.visibleSize;
         this.viewport.zoomCenter(width, height, 1 / 1.25);
       } else if (key === '0') {
         this.fit();

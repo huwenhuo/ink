@@ -57,8 +57,8 @@ body {
 #toolbar button:hover { background: #464b53; }
 #toolbar button:active { background: var(--accent); color: #fff; }
 
-/* second row: current-mode tools (svg); doc mode's .doc-toolbar sits at
-   this same level inside its pane */
+/* the current mode's tools, above the canvas (svg); doc mode's .doc-toolbar
+   sits at this same level inside its pane, so the two rows align */
 #mode-bar {
   display: flex; align-items: center; gap: 6px;
   padding: 5px 10px;
@@ -82,10 +82,29 @@ body {
 /* ---- workspace: tree panel + stage ---- */
 
 #workspace { display: flex; flex: 1; min-height: 0; }
+/* the stage column: the mode's tool row above the panes it drives, so its
+   left edge sits right of the folder panel in every mode (doc mode hides the
+   element tree — aligning with the canvas instead would shift the row 230px
+   when switching modes) */
+#stage-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+/* under the tool row: element tree + canvas, side by side */
+#panes { display: flex; flex: 1; min-height: 0; min-width: 0; }
 
 /* draggable pane dividers (src/ui/splitter.ts) */
 .splitter { flex: 0 0 5px; margin: 0 -3px; cursor: col-resize; z-index: 5; }
 .splitter:hover, .splitter:active { background: rgba(76, 141, 255, 0.45); }
+
+/* The canvas and the two panels beside it are the figure's chrome: the tree
+   lists its elements, the edit panel edits the selection. Every other view — a
+   markdown doc, the reference library, a .style/.bib opened as text — is a
+   full-width pane over the same host, so all three step out. `.svg-mode` is set
+   by App.applyMode for whichever mode is current, so a view added later gets
+   this for free; the two per-mode rules this one replaces could not say that,
+   which is why the text view kept showing an element tree of a figure that was
+   not on screen. */
+#app:not(.svg-mode) #stage,
+#app:not(.svg-mode) #tree-panel,
+#app:not(.svg-mode) #edit-panel { display: none; }
 
 #tree-panel {
   width: 230px;
@@ -95,6 +114,9 @@ body {
   border-right: 1px solid var(--chrome-border);
   user-select: none;
 }
+
+/* hideable like the folder panel — #btn-tree / E (App.togglePanel) */
+#app.tree-off #tree-panel { display: none; }
 
 .tree-title {
   padding: 6px 10px;
@@ -124,6 +146,9 @@ body {
 .tree-label { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- edit panel (right) ---- */
+
+/* hideable like the other two — #btn-edit / P (App.togglePanel) */
+#app.edit-off #edit-panel { display: none; }
 
 #edit-panel {
   width: 250px;
