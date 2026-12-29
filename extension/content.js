@@ -38,6 +38,21 @@ function findId() {
       /ncbi\.nlm\.nih\.gov\/pubmed\/(\d{4,10})/.exec(u);
     if (m) pmid = m[1];
   }
+  // Elsevier ships no citation_doi: the DOI lives only in a JSON blob and the
+  // URL carries a PII, so try the link tags, then the raw markup. Gated on the
+  // page looking like a paper (some citation meta, or a PII in the URL),
+  // because this finder runs on every page the user opens.
+  if (!doi && (document.querySelector('meta[name^="citation"]') || /\/pii\/[A-Za-z0-9]+/i.test(u))) {
+    const link =
+      document.querySelector('link[rel="doi" i]')?.getAttribute('href') ||
+      document.querySelector('link[rel="canonical" i]')?.getAttribute('href') || '';
+    const html = document.documentElement.innerHTML;
+    const m =
+      /(10\.\d{4,9}\/[^"'?\s]+)/.exec(link) ||
+      /"doi"\s*:\s*"(10\.[^"]+)"/i.exec(html) ||
+      /doi\.org\/(10\.[0-9]{4,9}\/[^"'&<>\\\s]+)/i.exec(html);
+    if (m) doi = m[1];
+  }
   doi = cleanDoi(doi);
   if (doi && !/^10\.\d{4,9}\//.test(doi)) doi = '';
   return doi ? { doi } : pmid ? { pmid } : null;
@@ -74,6 +89,21 @@ function inkFindId() {
         /pubmed\.ncbi\.nlm\.nih\.gov\/(\d{4,10})/.exec(u) ||
         /ncbi\.nlm\.nih\.gov\/pubmed\/(\d{4,10})/.exec(u);
       if (m) pmid = m[1];
+    }
+    // Elsevier ships no citation_doi: the DOI lives only in a JSON blob and the
+    // URL carries a PII, so try the link tags, then the raw markup. Gated on the
+    // page looking like a paper (some citation meta, or a PII in the URL),
+    // because this finder runs on every page the user opens.
+    if (!doi && (document.querySelector('meta[name^="citation"]') || /\/pii\/[A-Za-z0-9]+/i.test(u))) {
+      const link =
+        document.querySelector('link[rel="doi" i]')?.getAttribute('href') ||
+        document.querySelector('link[rel="canonical" i]')?.getAttribute('href') || '';
+      const html = document.documentElement.innerHTML;
+      const m =
+        /(10\.\d{4,9}\/[^"'?\s]+)/.exec(link) ||
+        /"doi"\s*:\s*"(10\.[^"]+)"/i.exec(html) ||
+        /doi\.org\/(10\.[0-9]{4,9}\/[^"'&<>\\\s]+)/i.exec(html);
+      if (m) doi = m[1];
     }
     doi = cleanDoi(doi);
     if (doi && !/^10\.\d{4,9}\//.test(doi)) doi = '';
