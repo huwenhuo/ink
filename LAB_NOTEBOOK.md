@@ -1203,3 +1203,115 @@ in the reference manager comes back as a plain text tab, because the session
 records paths, not which view held them. If that bites, the session needs a
 `mode` field rather than a guess from the extension. 254 tests green, three
 `restorePlan` cases now covering the text file.
+
+## Inkwell moved out of the git tree (`INK_INKWELL`)
+
+The data folder (refs + doc + figure) shouldn't live inside the repo, but
+three client spots and three server spots hardcoded `<repo>/inkwell/…`.
+One knob now decides: `INK_INKWELL` (new `plugins/ink-paths.ts`,
+`inkwellDir()`), resolved in the same order everywhere — env, repo
+checkout, `~/repos/inkwell` fallback so `npm run dev` and the tests need
+no env at all after the move.
+
+Server: inkwell joins `allowedRoots()` (file API) and `compileRoot()`
+(typst sandbox) automatically; new `GET /ink-api/inkwell` tells the
+client where it is (`apiInkwell()`), used by the 📚 default and
+`new doc`; clip fallback and `import_doi.mjs` follow the env.
+`run-ink.sh` exports `INK_INKWELL` + derives `INK_BIB_PATH` from it.
+Tests read the real library/fixture through `test/inkwell.ts`.
+
+Move (user shell — the agent container can't write `~/repos`):
+`mv ~/repos/ink/inkwell ~/repos/inkwell`, then restart via `start.sh`.
+Gate: 254 tests green (9 jsdom `getClientRects` unhandled errors are
+pre-existing in `completion.test.ts`, verified on clean HEAD).
+
+## `./start.sh DIR [FILE …]` — launch with a data folder
+
+First positional arg, if it is an existing directory, becomes
+`INK_EXTRA_ROOTS`: `run-ink.sh` prepends it to `INK_FILE_ROOTS`, so Ink
+gets read/write there and it shows up in the file browser. The files
+after it may be named relative to that folder
+(`./start.sh ~/repos/inkwell il4/il4.md figure/001_spider.svg`);
+absolute paths and the old file-only form keep working. Verified by
+dry-run (stubbed launch): relative→folder, absolute→as-is, no-folder→cwd.
+
+## One URL, many tabs (`?open=` × N)
+
+`start.sh` printed one browser URL per file — the user wanted the files as
+tabs inside a single Ink editor. App now reads `getAll('open')` and opens
+each sequentially (`autoOpen`), landing on the first; `start.sh` emits one
+URL with repeated `open=` params. Server runs as an sbatch job pinned to
+the node (`--fg` so the job IS the server — an srun step that exits takes
+the server with it; `hostname -s` for `-w`, FQDN is rejected).
+
+## Locked mode: `./start.sh DIR` limits the app to DIR
+
+The folder argument now means "this is all Ink may open/save", not "an extra
+root": `INK_ROOTS_ONLY` (checked in the new shared `allowedRoots()` in
+`plugins/ink-paths.ts`, used by ink-files and both ink-compile sites) drops
+the repo cwd and the INK_FILE_ROOTS defaults; only DIR + the inkwell stay
+reachable. The left file panel follows on its own (it shows roots[0], and a
+saved-but-now-forbidden last-used folder falls through to roots[0]).
+Restarted the node's server in this mode (dev serve, pinned sbatch — the
+user's own Jupyter-terminal dev server was holding 5173).
+
+## ＋ new files in the file panel (md brings its .style)
+
+`＋` in the file panel head: prompt for a name (.md default), create in the
+shown folder, never overwrite (stat first), then open. `.md` gets the house
+frontmatter — `style: nature`, `stylesheet: <name>.style`, and
+`bibliography:` computed by `relpath()` from the folder to the inkwell
+library — plus a starter `.style` alongside (skipped if one exists). `.svg`
+gets a blank viewBox canvas; `.style`/`.bib` their starters. Pure `relpath`
+lives in FileLink (4 tests; my first expectation was wrong — a file in the
+folder's own parent IS `../x`, the code was right).
+Gate: 258 tests. Session note: the node time-limited mid-gate; rerun clean,
+server job survived on c1104u13n03, create-flow verified live
+(POST → read-back → removed via a node-side step).
+
+## New md ⇒ new .style, everywhere
+
+The top-strip new-doc (¶ / `new doc name`, always `<inkwell>/doc/`) now
+follows the same house rule as the panel's ＋: it writes the `<name>.style`
+companion (skipped if one exists) and points `stylesheet:` at it from the
+frontmatter — nature and slides templates alike. Templates moved to
+`core/doc/templates.ts` so the two paths cannot drift. The panel's ＋ keeps
+its unique power: create in ANY folder, not just inkwell/doc.
+
+## The .style pane gets its own toolbar — and hints
+
+The pane head showed the filename again (the tab strip already says it) —
+replaced with a real mini-toolbar for the file: `?` (cheat sheet card),
+dirty dot, Save. The `?` toggles a one-screen dialect card (selectors,
+props, values, precedence). Deeper hints while typing (`styleHints.ts`,
+kept in sync with ink-style.ts): Ctrl-Space/typing completion — selectors
+outside blocks, per-selector properties inside, values after `prop:`
+(placement/at lists, papers vs points for the two `size`s, figure#label
+adds at/wrap) — and a lint gutter turning parseStyle's own messages into
+inline red squiggles (@codemirror/lint added). 7 tests on the completion
+context logic; 265 green.
+
+## Active tab made visible
+
+All three tab kinds already carried `.on` when on screen — the style was
+just too subtle to read as "current". `.on` now uses the accent: orange
+border + soft glow + white text. CSS-only.
+
+## Exactly one tab lit (data-mode gating)
+
+Doc tabs' `.on` means "current doc" and survives switching to the figure or
+the style pane — so two tabs could wear the accent at once. `applyMode` now
+also sets `#app[data-mode]`, and the accent CSS is gated per mode: only the
+tab kind on screen lights orange; the current-but-covered doc tab keeps the
+old subtle look (still tells you where clicking back lands).
+
+## Session follows the user: server-mirrored open files
+
+localStorage restore never left the browser — switching computers lost the
+tabs. writeSession now also POSTs the same JSON to `/ink-api/session`
+(keptalive, so the pagehide write lands); the server stores it at
+`<inkwell>/session.json`. Startup: server copy wins when present (an EMPTY
+one is a deliberate blank — no resurrection from localStorage); local is
+the fallback when the server has none or the API is off. start.sh without
+files deletes a stale launch.json so old ?open links can't revive files.
+Restarted blank (`./start.sh ~/repos/inkwell`), seeded `{"open":[]}`.
