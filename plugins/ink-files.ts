@@ -28,14 +28,10 @@ import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { extname, dirname, join, resolve, sep } from 'node:path';
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite';
+import { allowedRoots, inkwellDir } from './ink-paths';
 import { compileDoc } from './ink-compile';
 
 const MAX_BYTES = 64 * 1024 * 1024;
-
-function allowedRoots(): string[] {
-  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)];
-  return [...new Set(roots.map((p) => resolve(p)))];
-}
 
 function isAllowed(rawPath: string): boolean {
   const p = resolve(rawPath);
@@ -141,6 +137,51 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
   if (url.pathname === '/ink-api/roots') {
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(allowedRoots()));
+    return;
+  }
+  if (url.pathname === '/ink-api/inkwell') {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(inkwellDir()));
+    return;
+  }
+  // The open-file session, mirrored into the inkwell by the browser: the
+  // same JSON localStorage holds, so opening Ink on another computer picks
+  // up the same tabs. GET answers `null` until the first write.
+  if (url.pathname === '/ink-api/session') {
+    const file = join(inkwellDir(), 'session.json');
+    if (req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = Buffer.concat(chunks).toString('utf8');
+      try {
+        JSON.parse(body);
+      } catch {
+        res.statusCode = 400;
+        res.end('not JSON');
+        return;
+      }
+      await writeFile(file, body);
+      res.end('ok');
+      return;
+    }
+    res.setHeader('content-type', 'application/json');
+    try {
+      res.end(await readFile(file, 'utf8'));
+    } catch {
+      res.end('null');
+    }
+    return;
+  }
+  // The files ./start.sh was launched with (it writes this file; the browser
+  // asks for it on a bare ?open, so the clickable URL stays short enough to
+  // survive terminal line-wrapping).
+  if (url.pathname === '/ink-api/launch') {
+    res.setHeader('content-type', 'application/json');
+    try {
+      res.end(await readFile(join(process.cwd(), '.ink-build', 'launch.json'), 'utf8'));
+    } catch {
+      res.end('[]');
+    }
     return;
   }
   if (url.pathname === '/ink-api/fonts' || url.pathname === '/ink-api/fonts.css') {

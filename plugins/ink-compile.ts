@@ -21,6 +21,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { expandIncludes } from './ink-include';
 import { locateParas, type ParaLoc, type PdfLine } from './ink-paras';
+import { allowedRoots } from './ink-paths';
 import { parseStyle } from './ink-style';
 import type { StyleResult } from './ink-style';
 
@@ -160,10 +161,8 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
   // space (the editor's), not the include-expanded one
   const srcMd = mdText;
   try {
-    // expand !INCLUDE[...] against the doc's folder; same roots as the file
-    // API (repo cwd + INK_FILE_ROOTS) — duplicated small check to avoid a
-    // circular import with ink-files
-    const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)];
+    // expand !INCLUDE[...] against the doc's folder; same roots as the file API
+    const roots = allowedRoots();
     mdText = await expandIncludes(mdText, docDir, async (p) => {
       if (!roots.some((r) => p === r || p.startsWith(r + sep))) throw new Error('outside allowed roots');
       return readFile(p, 'utf8');
@@ -499,7 +498,7 @@ function anchorWords(md: string, label: string): number {
  */
 export function compileRoot(docDir: string): string {
   const dir = realPath(docDir);
-  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)].map(realPath);
+  const roots = allowedRoots().map(realPath);
   let best = '/';
   for (const r of roots) if (dir === r || dir.startsWith(r + '/')) {
     if (r.length > best.length) best = r;

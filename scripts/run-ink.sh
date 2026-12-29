@@ -23,12 +23,26 @@ module load nodejs/22.23.4-GCCcore-13.3.0
 module load ycrc-llm 2>/dev/null || echo "note: ycrc-llm not loaded — \$\$ assistant off"
 
 # Roots the /ink-api file bridge may read (Open path…, live reload).
+# When ./start.sh DIR … sets INK_ROOTS_ONLY, these defaults are ignored
+# entirely (plugins/ink-paths.ts) and the app sees only that folder + inkwell.
 export INK_FILE_ROOTS="${INK_FILE_ROOTS:-/nfs/roberts/project/pi_das75/wh523:/nfs/roberts/scratch/pi_das75/wh523:/home/$(whoami)/repos}"
+# The inkwell (data folder: refs + doc + figure) may live outside the git
+# tree; INK_INKWELL names it. Default: the checkout's own inkwell, else
+# ~/repos/inkwell (the moved-outside layout). The server (plugins/ink-paths.ts)
+# resolves the same way, so `npm run dev` needs no env at all.
+if [ -z "${INK_INKWELL:-}" ]; then
+  if [ ! -e "$PWD/inkwell" ] && [ -d "$HOME/repos/inkwell" ]; then
+    INK_INKWELL="$HOME/repos/inkwell"
+  else
+    INK_INKWELL="$PWD/inkwell"
+  fi
+fi
+export INK_INKWELL
 # One canonical library. Without this the clip endpoint (and the 📚 default) fall
 # back to <first INK_FILE_ROOTS>/inkwell/refs/library.bib, which does not exist —
 # and the clipper *creates* what is missing, so the first clip starts a second
-# library nobody reads. In a worktree `inkwell` is a symlink into the checkout.
-export INK_BIB_PATH="${INK_BIB_PATH:-$PWD/inkwell/refs/library.bib}"
+# library nobody reads.
+export INK_BIB_PATH="${INK_BIB_PATH:-$INK_INKWELL/refs/library.bib}"
 
 [ -d node_modules ] || npm install --no-audit --no-fund
 # INK_SERVE=dev runs the vite dev server on the sources instead of a build:

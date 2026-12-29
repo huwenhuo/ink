@@ -3,9 +3,11 @@
 // the whole text-recovery chain must keep reading its tick labels and titles.
 // tm/ is the private demo project (git-ignored) — the suite skips on public clones.
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import opentype from 'opentype.js';
 import { contoursFromPath, glyphBitmap, groupGlyphs, matchGlyph } from '../src/modules/textrecover/glyphMatch.ts';
+import { INKWELL } from './inkwell';
 
 const CHARS = [' ', ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)), ...'αβγμ–—…'.split('')];
 
@@ -41,7 +43,7 @@ function contoursFromCommands(cmds: any[]) {
   close(); return out;
 }
 
-const FIXTURE = new URL('../inkwell/figure/002_spider.svg', import.meta.url);
+const FIXTURE = join(INKWELL, 'figure/002_spider.svg');
 
 describe.skipIf(!existsSync(FIXTURE))('fixture text recovery (TS pipeline)', () => {
   const xml = readFileSync(FIXTURE, 'utf8');

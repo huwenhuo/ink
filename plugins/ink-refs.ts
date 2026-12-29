@@ -7,6 +7,8 @@
  * Network calls are plain GETs to official APIs, 20 s timeout, no keys.
  */
 
+import { inkwellDir } from './ink-paths';
+
 export interface PubmedHit {
   pmid: string;
   title: string;
@@ -109,8 +111,7 @@ export async function clipToLibrary(
   } else {
     return { ok: false, errors: 'clip needs a doi or pmid' };
   }
-  const roots = [process.cwd(), ...(process.env.INK_FILE_ROOTS ?? '').split(':').filter(Boolean)];
-  const path = process.env.INK_BIB_PATH || `${roots[0]}/inkwell/refs/library.bib`;
+  const path = process.env.INK_BIB_PATH || `${inkwellDir()}/refs/library.bib`;
   let text = '';
   try {
     text = await readFile(path, 'utf8');

@@ -98,6 +98,39 @@ export async function apiRoots(): Promise<string[]> {
   return (await r.json()) as string[];
 }
 
+/** The server's inkwell dir (data folder: refs/library.bib, doc/, figure/). */
+export async function apiInkwell(): Promise<string> {
+  const r = await fetch(apiUrl('inkwell'));
+  if (!r.ok) throw new Error(`inkwell failed (HTTP ${r.status})`);
+  return (await r.json()) as string;
+}
+
+/** True when the server can stat the path (exists and inside the roots). */
+export async function apiExists(path: string): Promise<boolean> {
+  const r = await fetch(`${apiUrl('stat')}?path=${encodeURIComponent(path)}`);
+  return r.ok;
+}
+
+/** Write a server-side file (the API allows .svg/.md/.bib/.style). */
+export async function apiWriteFile(path: string, text: string): Promise<void> {
+  const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(path)}`, { method: 'POST', body: text });
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+}
+
+/**
+ * Relative path from a directory to a file, for frontmatter references
+ * (`bibliography: ../../refs/library.bib`). Pure; both sides absolute.
+ */
+export function relpath(fromDir: string, toFile: string): string {
+  const a = fromDir.split('/').filter(Boolean);
+  const b = toFile.split('/').filter(Boolean);
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const up: string[] = [];
+  for (let k = i; k < a.length; k++) up.push('..');
+  return [...up, ...b.slice(i)].join('/');
+}
+
 /** Minimal typing for the parts of the File System Access API we use. */
 interface FsaWritable {
   write(data: string | Blob): Promise<void>;

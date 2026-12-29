@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { appendEntry, editEntry, removeEntry, serializeEntry, uniqueKey } from '../src/modules/cite/bibEdit';
 import { parseBib, tagList } from '../src/modules/cite/parseBib';
+import { INKWELL } from './inkwell';
 
 const SRC = `@string{jnat = "J. Tests"}
 % keep me
@@ -65,7 +67,7 @@ describe('appendEntry + uniqueKey', () => {
 
 describe('the real library round-trips', () => {
   it('edit + reparse of every entry keeps counts and other entries', () => {
-    const text = readFileSync(new URL('../inkwell/refs/library.bib', import.meta.url), 'utf8');
+    const text = readFileSync(join(INKWELL, 'refs/library.bib'), 'utf8');
     const entries = parseBib(text);
     let out = text;
     for (const e of entries) {

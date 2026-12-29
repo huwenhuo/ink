@@ -10,7 +10,10 @@ import { appendFile, readFile } from 'node:fs/promises';
 
 const out = process.argv.includes('--out')
   ? process.argv[process.argv.indexOf('--out') + 1]
-  : new URL('../inkwell/refs/library.bib', import.meta.url).pathname;
+  : process.env.INK_BIB_PATH
+    ?? (process.env.INK_INKWELL
+        ? `${process.env.INK_INKWELL}/refs/library.bib`
+        : new URL('../inkwell/refs/library.bib', import.meta.url).pathname);
 
 const dois = process.argv.slice(2).filter((a) => /^(10\.\d{4,9}\/\S+)$/.test(a));
 if (dois.length === 0) {

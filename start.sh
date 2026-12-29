@@ -4,18 +4,27 @@
 # prints the browser URL; the tab may close afterwards, the server stays.
 #
 #   ./start.sh                    start (background); prints the OOD URL
-#   ./start.sh FIG.svg [FIG2.svg …]  ...and auto-open each in its own tab
+#   ./start.sh FIG.svg [FIG2.svg …]  ...and open them all as tabs in one URL
+#   ./start.sh DIR [FILE …]       DIR (an existing folder) becomes the ONLY
+#                                 folder Ink can open/save (plus its inkwell
+#                                 data folder); files after it may be named
+#                                 relative to it:
+#     ./start.sh ~/repos/inkwell il4/il4.md figure/001_spider.svg
 #   ./start.sh status             is it running?
 #   ./start.sh stop               stop it
 #   ./start.sh --fg               foreground (Ctrl+C stops)
 #   ./start.sh --host H           OOD node hostname (default: hostname -f)
 #   ./start.sh --jupyter PFX      serve through JupyterLab server-proxy,
 #                                 PFX = your JupyterLab URL up to /lab
-# Env: PORT (default 5173), INK_FILE_ROOTS (see scripts/run-ink.sh).
+# Env: PORT (default 5173), INK_FILE_ROOTS, INK_INKWELL (see scripts/run-ink.sh).
 #
 # Restarting from a coding-agent session — pin the node, or the URL changes
-# under the open tab every time (the OOD URL carries the hostname):
-#   sbatch -p day -w "$(hostname)" -c 1 --mem=2G -t 12:00:00 \
+# under the open tab every time (the OOD URL carries the hostname). Use
+# `hostname -s`: Slurm node names are short, and the FQDN fails with
+# "Invalid node name specified". --fg matters: an srun step (or a backgrounded
+# start inside one) is killed when the step exits, so the job's own process
+# must be the server.
+#   sbatch -p day -w "$(hostname -s)" -c 1 --mem=2G -t 1-00:00:00 \
 #     --output="$PWD/.ink-server-sbatch.out" --wrap="cd $PWD && ./start.sh --fg"
 # Never run it *inside* the agent container: the repo bind there is read-only,
 # so saving a file fails with EROFS. A Slurm job runs outside that sandbox.
@@ -29,6 +38,7 @@ LOG=".ink-server.log"
 running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
 
 FG=0 HOST="" JPREFIX=""
+DATA_DIR=""   # first positional arg, if it is a directory: extra file-API root
 OPENFILES=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -58,9 +68,15 @@ while [ $# -gt 0 ]; do
     --fg) FG=1; shift ;;
     --host) HOST="$2"; shift 2 ;;
     --jupyter) JPREFIX="$2"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^# Env/p' "$0"; exit 0 ;;
     *)
-      if [ "${1#-}" = "$1" ]; then OPENFILES+=("$1"); shift
+      if [ "${1#-}" = "$1" ]; then
+        if [ -z "$DATA_DIR" ] && [ -d "$1" ]; then
+          DATA_DIR="$(realpath "$1")"
+        else
+          OPENFILES+=("$1")
+        fi
+        shift
       else echo "unknown argument: $1 (see ./start.sh --help)"; exit 1; fi ;;
   esac
 done
@@ -90,15 +106,30 @@ URL="https://ood-bouchet.ycrc.yale.edu$BASE/"
 printf '%s\n' "$URL" > .ink-server.url
 encode() { printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/ /%20/g'; }
 
+# the folder named on the command line: the ONLY thing Ink can open or save
+# (plus its inkwell data folder), and the anchor for the relative file names
+# below. Without a folder the app keeps the wide roots (repo + INK_FILE_ROOTS).
+[ -n "$DATA_DIR" ] && export INK_ROOTS_ONLY="$DATA_DIR"
 export INK_BASE="$BASE" PORT
 # &v= busts stale browser caches (index.html keeps pointing at old hashed JS).
 CACHEBUST="v=$(date +%s)"
 if [ ${#OPENFILES[@]} -gt 0 ]; then
-  echo "Browser URLs (one tab per file, independent editors):"
+  # The list goes to a file the server serves (/ink-api/launch), NOT into the
+  # URL: a long URL wraps in the terminal and a click then only carries the
+  # first line. The bare ?open is short enough to stay one clickable piece.
+  mkdir -p .ink-build
+  LIST=""
   for f in "${OPENFILES[@]}"; do
-    echo "  $URL?open=$(encode "$(realpath -m "$f")")&$CACHEBUST"
+    # a relative name is relative to the folder given on the command line
+    [ "${f#/}" = "$f" ] && f="${DATA_DIR:+$DATA_DIR/}$f"
+    esc="$(realpath -m "$f" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+    LIST="${LIST:+$LIST,}\"$esc\""
   done
-else
+  printf '[%s]\n' "$LIST" > .ink-build/launch.json
+  echo "Browser URL (every file opens as a tab in the one editor):"
+  echo "  $URL?open&$CACHEBUST"
+elif [ -f .ink-build/launch.json ]; then
+  rm .ink-build/launch.json # a stale list must not resurrect files on an old ?open link
   echo "Browser URL: $URL?$CACHEBUST"
 fi
 
