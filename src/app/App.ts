@@ -82,6 +82,13 @@ export class App {
   private docName: HTMLElement;
   /** the figure's tab in the unified strip (App-owned; doc tabs are DocModule's). */
   private svgTabHost: HTMLElement;
+  /** The strip's third host: a `.style`/`.bib` shown as a plain text file. */
+  private textTabHost: HTMLElement;
+  /** Its file — never `link`, which belongs to the figure and drives its
+   *  watcher and Save; borrowing it made the figure save onto the sheet. */
+  private textLink: FileLink | null = null;
+  /** Its tab label (the figure's `docName` store is not ours to overwrite). */
+  private textName = '';
   /** unsaved figure edits (approximate: any edit sets it, save/open clears it). */
   private svgDirty = false;
   /** Standalone editor for .style files opened directly from the panel. */
@@ -105,6 +112,7 @@ export class App {
     // name store only — the tab strip (svg-tab + doc-tabs) is the display
     this.docName = document.createElement('span');
     this.svgTabHost = document.getElementById('svg-tab')!;
+    this.textTabHost = document.getElementById('text-tab')!;
     this.statusText = document.getElementById('status-text')!;
     this.fileInput = document.getElementById('file-input') as HTMLInputElement;
 
@@ -503,6 +511,7 @@ export class App {
     const toolbar = document.getElementById('toolbar');
     if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
     this.renderSvgTab();
+    this.renderTextTab();
   }
 
   /** The unified strip's figure tab: click switches back from doc mode,
@@ -542,11 +551,70 @@ export class App {
     host.append(el);
   }
 
+  /**
+   * The strip's third tab: a `.style`/`.bib` open as a plain text file. It is a
+   * view over the other files rather than a document of its own, so the tab says
+   * *open* (it survives clicking to the figure, and a reload) while `.on` says
+   * this one is on screen — without it the strip claims nothing is open while a
+   * sheet fills the canvas, and loses the file entirely after a refresh.
+   */
+  private renderTextTab(): void {
+    const host = this.textTabHost;
+    host.replaceChildren();
+    host.hidden = this.textName === '';
+    if (this.textName === '') return;
+    const path = this.textLink instanceof ServerFileLink ? this.textLink.path : null;
+    const el = document.createElement('div');
+    el.className = 'doc-tab' + (this.computeMode() === 'style' ? ' on' : '');
+    el.title = `${path ?? this.textName}\nclick to show the text file again`;
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = this.textName;
+    el.append(nm);
+    if (this.styleView.unsaved) {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.textContent = '●';
+      el.append(dot);
+    }
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '✕';
+    x.title = 'close the text file — the figure and documents stay open';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeText();
+    });
+    el.append(x);
+    el.addEventListener('click', () => this.showText());
+    host.append(el);
+  }
+
+  /** Text tab click: bring the pane back over the canvas. */
+  private showText(): void {
+    this.styleWrap.hidden = false;
+    this.styleView.show();
+    this.applyMode();
+  }
+
+  /** Text tab ✕: put the file away and show what was behind it. */
+  private closeText(): void {
+    if (this.styleView.unsaved && !window.confirm('unsaved changes in the text file — close anyway?'))
+      return;
+    this.styleView.hide();
+    this.styleWrap.hidden = true;
+    this.textLink = null;
+    this.textName = '';
+    this.applyMode();
+  }
+
   /** svg tab click: leave doc/refs mode back to the figure (others stay open). */
   private backToSvg(): void {
     if (this.computeMode() === 'svg') return;
     if (this.docs.active) this.docs.exit();
     if (this.refs.active) this.refs.exit();
+    this.styleWrap.hidden = true; // the text view yields, its tab stays open
     this.applyMode();
     this.overlay.drawSelection(this.selection, this.stage);
     this.setStatus(this.link ? this.link.label : this.doc.fileName);
@@ -643,16 +711,17 @@ export class App {
     this.applyMode();
   }
 
-  /** Open a server-side file by absolute path and watch it for changes. */
-  async openByPath(path: string): Promise<void> {
+  /** Open a server-side file by absolute path and watch it for changes.
+   *  `show = false` opens a `.style`/`.bib` without bringing its pane on screen
+   *  (session restore: open in the strip, not under the user's eyes). */
+  async openByPath(path: string, show = true): Promise<void> {
     const p = path.trim();
-    if (App.RESTORABLE.test(p)) localStorage.setItem('ink.lastFile', p); // session restore
-    else localStorage.removeItem('ink.lastFile');
-    this.files.setActive(path.trim());
-    const link = new ServerFileLink(path.trim());
+    this.files.setActive(p);
+    const link = new ServerFileLink(p);
     try {
       const text = await link.read();
-      this.openText(basename(path), text, link);
+      this.openText(basename(p), text, link, show);
+      this.writeSession(); // the strip grew by one — or this replaced a view
     } catch (err) {
       this.setStatus(`Open by path failed: ${String(err)} (is the ink file API enabled? path under INK_FILE_ROOTS?)`);
     }

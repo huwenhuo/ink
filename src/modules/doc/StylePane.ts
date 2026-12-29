@@ -1,6 +1,9 @@
 /**
- * L4 reveal-in-stylesheet: a small CodeMirror pane docked over the source
- * editor showing the doc's `stylesheet:` file. The rule that governs
+ * A CodeMirror pane for a `.style` (or, since the text tabs, any `.bib`) file:
+ * either docked over the source editor showing the doc's `stylesheet:`, or the
+ * whole canvas when the file is open as a text tab. Line numbers and vim, like
+ * the `.md` source pane.
+ * L4 reveal-in-stylesheet: the rule that governs
  * whatever the source caret is on lights up (figure#label rules win over
  * the bare figure rule; headings match heading.level-N then heading;
  * prose matches text). Vim here too (same mode reporting as CodeEditor);
@@ -12,7 +15,7 @@
  */
 
 import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
-import { Decoration, EditorView, keymap } from '@codemirror/view';
+import { Decoration, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { getCM, vim } from '@replit/codemirror-vim';
@@ -23,7 +26,9 @@ const paneTheme = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '.cm-content': { fontFamily: 'ui-monospace, monospace', caretColor: '#fff', padding: '4px 0' },
   '.cm-gutters': { backgroundColor: 'transparent', color: '#5b626b', border: 'none' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 10px' },
   '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
+  '.cm-activeLineGutter': { backgroundColor: 'rgba(255,255,255,0.05)', color: '#9aa1ab' },
   '.ink-rule-on': { backgroundColor: 'rgba(217,124,52,0.20)', boxShadow: 'inset 2px 0 0 #d97c34' },
 });
 
@@ -87,8 +92,9 @@ export class StylePane {
     this.dirtyMark.className = 'doc-style-dirty';
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
-    saveBtn.textContent = 'Save style';
-    saveBtn.title = 'write the stylesheet and re-render (Ctrl+S)';
+    // not "Save style": this pane edits whatever text file is on it, .bib too
+    saveBtn.textContent = 'Save';
+    saveBtn.title = 'write the file — and re-render the preview if a document is open (Ctrl+S)';
     saveBtn.addEventListener('click', () => void this.save());
     this.head.append(this.fileName, this.dirtyMark, saveBtn);
 
@@ -97,6 +103,11 @@ export class StylePane {
       state: EditorState.create({
         doc: '',
         extensions: [
+          // the same editor furniture as the .md source pane: this pane edits a
+          // real file now (a .style or .bib of its own, not just a docked
+          // overlay), so it gets the line numbers people quote rules by
+          lineNumbers(),
+          highlightActiveLineGutter(),
           this.hlComp.of([]),
           history(),
           bracketMatching(),
