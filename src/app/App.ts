@@ -5,7 +5,14 @@
  */
 
 import { DocumentModel } from '../core/doc/DocumentModel';
-import { apiUrl, FsaFileLink, FileWatcher, ServerFileLink, type FileLink } from '../core/doc/FileLink';
+import {
+  apiActiveBib,
+  apiUrl,
+  FsaFileLink,
+  FileWatcher,
+  ServerFileLink,
+  type FileLink,
+} from '../core/doc/FileLink';
 import { ResizeTool } from '../core/edit/ResizeTool';
 import { SelectTool } from '../core/edit/SelectTool';
 import { Selection } from '../core/edit/Selection';
@@ -45,12 +52,14 @@ import {
   type Session,
 } from './session';
 
-/** True when the event target is a text entry (input, textarea, CodeMirror). */
+/** True when the event target is a text entry (input, textarea, CodeMirror,
+ *  or any contenteditable — the Edit view's paragraphs would otherwise have
+ *  every letter fire an SVG shortcut: t place-text, n node editor, …). */
 function isInField(t: EventTarget | null): boolean {
   return (
     t instanceof HTMLInputElement ||
     t instanceof HTMLTextAreaElement ||
-    (t instanceof HTMLElement && t.closest('.cm-editor') !== null)
+    (t instanceof HTMLElement && (t.isContentEditable || t.closest('.cm-editor') !== null))
   );
 }
 
@@ -205,6 +214,10 @@ export class App {
       status: (t) => this.setStatus(t),
       // nothing mode-independent to do here: applyMode owns the chrome
       onActiveChanged: () => this.applyMode(),
+      // the other view of the library: the raw .bib in the text pane
+      onShowText: () => {
+        if (this.refs.path) void this.openByPath(this.refs.path);
+      },
     });
     this.styleView = new StylePane({
       onSave: async (text) => {
@@ -219,6 +232,10 @@ export class App {
       onDirty: () => this.renderTextTab(), // the tab's unsaved dot
       status: (t) => this.setStatus(t),
       onMode: (m) => this.setVimMode(m),
+      // the other view of a .bib: the manager's table
+      onOpenTable: () => {
+        if (this.textPath && /\.bib$/i.test(this.textPath)) this.openLibrary(this.textPath);
+      },
     });
     this.styleWrap = document.createElement('div');
     this.styleWrap.className = 'style-view';
@@ -319,6 +336,9 @@ export class App {
           }
           case 'bundle':
             void this.docs.bundleDoc();
+            return true;
+          case 'check':
+            this.docs.toggleCheck();
             return true;
           case 'cite':
             this.docs.searchCite(arg);
@@ -447,7 +467,13 @@ export class App {
     // the text file comes back as a tab, not as the screen — it is a pane that
     // sits over the others, and a reload should not end on it
     if (plan.text) await this.openByPath(plan.text, false);
-    await this.openByPath(plan.active);
+    // the library last: opening a .bib as text steps out of refs mode, so a
+    // table loaded before it would just be closed again. load it even when it
+    // is the active file — if the text view of it was on screen instead of
+    // the table, the table should still hold it after the reload
+    if (plan.library && !plan.libraryShown) await this.refs.openQuiet(plan.library);
+    if (plan.libraryShown) this.openLibrary(plan.active);
+    else await this.openByPath(plan.active);
   }
 
   /** The figure on disk, if one is open (an unsaved one has no path). */
@@ -476,7 +502,7 @@ export class App {
           : mode === 'style'
             ? this.textPath
             : this.docs.activePath;
-    return { open, active: active ?? null };
+    return { open, active: active ?? null, library: this.refs.path, tableShown: mode === 'refs' };
   }
 
   /** Cheap enough to write on every open as well as when the page goes away. */
@@ -507,6 +533,8 @@ export class App {
       this.refs.exit();
       this.textLink = link;
       this.textName = name;
+      // opening a .bib tab makes it the clipper's target (last wins)
+      if (/\.bib$/i.test(name) && link instanceof ServerFileLink) apiActiveBib(link.path);
       this.styleView.load(name, text);
       // `show === false`: the file is open — its tab is in the strip — but the
       // pane stays behind whatever else is on screen
@@ -731,6 +759,7 @@ export class App {
   private openLibrary(path: string): void {
     this.styleWrap.hidden = true;
     void this.refs.openPicked(path);
+    this.writeSession(); // the library belongs to the session, not just the view
   }
 
   private async toggleRefs(): Promise<void> {

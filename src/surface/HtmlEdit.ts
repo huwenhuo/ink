@@ -45,7 +45,22 @@ export class HtmlEdit implements Surface {
     this.chrome = document.createElement('style');
     this.chrome.textContent = CHROME_CSS;
     this.element.append(this.chrome);
-    this.element.addEventListener('focusout', (e) => this.commitFrom(e.target as HTMLElement));
+    // Caret in a block = "editing on the page": tell the host which block
+    // (so it can scroll the md there) and lock until the edit commits.
+    // focusout order matters: unlock BEFORE committing, so the host's
+    // splice into its (locked-until-now) buffer is accepted.
+    this.element.addEventListener('focusin', (e) => {
+      const el = (e.target as HTMLElement).closest?.('.he-edit') as HTMLElement | null;
+      if (!el) return;
+      this.deps.onEditLock?.(true);
+      this.deps.onBlockFocus?.(Number(el.dataset.i));
+    });
+    this.element.addEventListener('focusout', (e) => {
+      const el = (e.target as HTMLElement).closest?.('.he-edit');
+      if (!el) return;
+      this.deps.onEditLock?.(false);
+      this.commitFrom(e.target as HTMLElement);
+    });
     this.element.addEventListener('paste', (e) => {
       const t = e.target as HTMLElement;
       if (!t.closest?.('.he-edit')) return;
@@ -145,6 +160,12 @@ export class HtmlEdit implements Surface {
 
   scrollToBlock(i: number): void {
     this.blocks[i]?.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  /** md offsets of a rendered block (the host scrolls its buffer there) */
+  blockRange(i: number): { start: number; end: number } | null {
+    const b = this.blocks[i];
+    return b ? { start: b.start, end: b.end } : null;
   }
 
   clear(): void {

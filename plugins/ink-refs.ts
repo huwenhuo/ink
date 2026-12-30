@@ -7,7 +7,71 @@
  * Network calls are plain GETs to official APIs, 20 s timeout, no keys.
  */
 
-import { inkwellDir } from './ink-paths';
+import { allowedRoots, inkwellDir } from './ink-paths';
+
+// ---- the bib the clipper writes into ---------------------------------------
+/**
+ * The client reports its current bib (the document's `bibliography:`, an
+ * opened .bib tab, the refs manager's library) via POST refs/active-bib;
+ * the clipper then appends THERE instead of the default library.bib.
+ * Persisted under refs/. so a server restart keeps the last choice; a file
+ * that has since vanished falls back to the default.
+ */
+let activeBib: string | null = null;
+let activeBibLoaded = false;
+
+async function activeBibStateFile(): Promise<string> {
+  const { join } = await import('node:path');
+  return join(inkwellDir(), 'refs', '.active-bib');
+}
+
+export async function setActiveBib(path: string): Promise<{ ok: boolean; errors?: string }> {
+  const { resolve } = await import('node:path');
+  const { writeFile, mkdir } = await import('node:fs/promises');
+  const p = resolve(path);
+  if (!/\.bib$/i.test(p)) return { ok: false, errors: 'not a .bib path' };
+  if (!allowedRoots().some((r) => p.startsWith(r + '/'))) return { ok: false, errors: 'outside the allowed roots' };
+  activeBib = p;
+  activeBibLoaded = true;
+  try {
+    const f = await activeBibStateFile();
+    await mkdir((await import('node:path')).dirname(f), { recursive: true });
+    await writeFile(f, p);
+  } catch {
+    /* in-memory still wins for this server's lifetime */
+  }
+  return { ok: true };
+}
+
+async function getActiveBib(): Promise<string | null> {
+  if (!activeBibLoaded) {
+    activeBibLoaded = true;
+    try {
+      const { readFile } = await import('node:fs/promises');
+      const p = (await readFile(await activeBibStateFile(), 'utf8')).trim();
+      activeBib = p.endsWith('.bib') ? p : null;
+    } catch {
+      activeBib = null;
+    }
+  }
+  if (!activeBib) return null;
+  // A missing file is fine when its folder exists — that is a fresh
+  // project's bibliography: the clip creates. If even the folder is gone
+  // (deleted bib, moved inkwell), fall back to the default library.
+  try {
+    const { access } = await import('node:fs/promises');
+    await access(activeBib);
+  } catch {
+    try {
+      const { access } = await import('node:fs/promises');
+      const { dirname } = await import('node:path');
+      await access(dirname(activeBib));
+    } catch {
+      return null;
+    }
+  }
+  return activeBib;
+}
 
 export interface PubmedHit {
   pmid: string;
@@ -111,7 +175,8 @@ export async function clipToLibrary(
   } else {
     return { ok: false, errors: 'clip needs a doi or pmid' };
   }
-  const path = process.env.INK_BIB_PATH || `${inkwellDir()}/refs/library.bib`;
+  const path =
+    (await getActiveBib()) ?? process.env.INK_BIB_PATH ?? `${inkwellDir()}/refs/library.bib`;
   let text = '';
   try {
     text = await readFile(path, 'utf8');

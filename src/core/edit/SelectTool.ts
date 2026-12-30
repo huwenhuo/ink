@@ -263,12 +263,13 @@ export class SelectTool extends Emitter {
   }
 
   private wire(): void {
-    // CodeMirror's editable is a contenteditable div, not a textarea — without
-    // the .cm-editor check this handler ate every Space typed in the doc editor.
+    // CodeMirror's editable and the Edit view's paragraphs are contenteditable
+    // divs, not textareas — without this, Space-to-pan ate every Space typed
+    // into either editor (isContentEditable covers both).
     const inField = (e: KeyboardEvent) =>
       e.target instanceof HTMLInputElement ||
       e.target instanceof HTMLTextAreaElement ||
-      (e.target instanceof HTMLElement && e.target.closest('.cm-editor') !== null);
+      (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('.cm-editor') !== null));
     // the pan keys, mirrored onto the canvas cursor so the gesture is findable
     // without being told: getModifierState is read *after* a keyup, so holding
     // Alt and Cmd and letting one go still keeps the grab

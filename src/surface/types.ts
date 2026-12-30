@@ -16,6 +16,7 @@ export interface TextStyleProps {
   color?: string;
   bold?: boolean;
   style?: string;
+  align?: string;
 }
 
 /**
@@ -65,6 +66,12 @@ export interface SurfaceDeps {
   /** the document's parsed stylesheet, re-read each render (fonts, sizes,
    *  page geometry, figure placement); inline braces still win over it */
   style?: () => HtmlStyle;
+  /** a block took the caret (index into the last render's blocks) — the host
+   *  scrolls its md buffer to that block, like clicking a paragraph in Page */
+  onBlockFocus?: (index: number) => void;
+  /** the caret entered/left a block: the host may lock its own editor while
+   *  true, so an in-page edit is committed before source editing resumes */
+  onEditLock?: (locked: boolean) => void;
   // Reserved for the drag rung, deliberately absent until something calls
   // them: `setStyleRule` (a *presentation* edit → the .style) and
   // `canDiscard` (host gate before an action would drop unsaved .md).

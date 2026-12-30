@@ -22,8 +22,10 @@
   block(above: 1.2em, below: 0.4em, it)
 }
 
-// figure captions: 8 pt (Nature legend style)
+// figure captions: 8 pt, left-aligned (Nature legend style; typst's default
+// centers them, which no journal does)
 #show figure.caption: set text(size: 8pt)
+#show figure.caption: set align(left)
 
 // links: Nature uses plain text URLs in references
 #show link: set text(fill: black)

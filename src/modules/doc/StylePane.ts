@@ -50,6 +50,16 @@ export function selectorsForLine(line: string): string[] {
   return ['text'];
 }
 
+/** The `.style`-dialect helpers. A `.bib` on the same pane gets none of
+ *  them: the dialect linter reads every `@entry{…}` as an unknown selector
+ *  and squiggles the whole file red, and the completions would offer style
+ *  properties inside BibTeX. */
+const styleTools = () => [
+  autocompletion({ override: [styleComplete], activateOnTyping: true }),
+  styleLinter,
+  lintGutter(),
+];
+
 /** Rules to highlight for a caret context: first rule per candidate
  *  selector, label-specific before generic. */
 export function matchRules(rules: StyleRule[], selectors: string[]): StyleRule[] {
@@ -67,6 +77,8 @@ export interface StylePaneDeps {
   status: (t: string) => void;
   /** vim NORMAL/INSERT/VISUAL for the status bar (same channel as the doc editor). */
   onMode?: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
+  /** "Table" on a `.bib`: show the same file in the reference manager. */
+  onOpenTable?: () => void;
 }
 
 export class StylePane {
@@ -74,12 +86,15 @@ export class StylePane {
   private view: EditorView;
   private head: HTMLDivElement;
   private dirtyMark: HTMLSpanElement;
+  private tableBtn: HTMLButtonElement;
   private dirty = false;
   private savedText = '';
   private rules: StyleRule[] = [];
   private text = '';
   private highlight: [number, number][] = [];
   private hlComp = new Compartment();
+  private toolsComp = new Compartment();
+  private isBib = false;
 
   constructor(private deps: StylePaneDeps) {
     this.element = document.createElement('div');
@@ -109,7 +124,16 @@ export class StylePane {
     saveBtn.textContent = 'Save';
     saveBtn.title = 'write the file — and re-render the preview if a document is open (Ctrl+S)';
     saveBtn.addEventListener('click', () => void this.save());
-    this.head.append(helpBtn, this.dirtyMark, saveBtn);
+    // the other view of a .bib: shown only when load() gets a bib file
+    this.tableBtn = document.createElement('button');
+    this.tableBtn.type = 'button';
+    this.tableBtn.textContent = 'Table';
+    this.tableBtn.title = 'show this library in the reference manager';
+    this.tableBtn.hidden = true;
+    this.tableBtn.addEventListener('click', () => this.deps.onOpenTable?.());
+    // left-packed: ? Save Table — the dirty dot alone floats right (its
+    // margin-left: auto would drag anything behind it along)
+    this.head.append(helpBtn, saveBtn, this.tableBtn, this.dirtyMark);
 
     this.view = new EditorView({
       parent: this.element,
@@ -126,9 +150,7 @@ export class StylePane {
           bracketMatching(),
           syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           EditorView.lineWrapping,
-          autocompletion({ override: [styleComplete], activateOnTyping: true }),
-          styleLinter,
-          lintGutter(),
+          this.toolsComp.of(styleTools()),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           vim(),
           paneTheme,
@@ -185,6 +207,13 @@ export class StylePane {
     this.text = text;
     this.savedText = text;
     this.element.title = name; // the tab strip shows the name; this is the tooltip
+    const bib = /\.bib$/i.test(name);
+    this.tableBtn.hidden = !(bib && !!this.deps.onOpenTable);
+    if (bib !== this.isBib) {
+      this.isBib = bib;
+      // reconfigure, not rebuild: the doc and undo history stay untouched
+      this.view.dispatch({ effects: this.toolsComp.reconfigure(bib ? [] : styleTools()) });
+    }
     this.rules = parseStyle(text).rules;
     this.highlight = [];
     this.setDirty(false);

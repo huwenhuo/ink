@@ -230,21 +230,26 @@ function Pandoc(doc)
           string.format('#place(%s)[\n#box(width: %s)[\n#figure(image("%s", width: 100%%), caption: [%s]) %s\n]\n]',
             corner, w, img.src, esc(cap), label))
         if #p2 > 0 then
-          local text = pandoc.write(pandoc.Pandoc(pandoc.Para(p2)), 'typst')
           -- #block, not #box: a box is atomic and would hop the whole tail
           -- to the next page; a block splits across pages and fills the band
           -- no first-line indent: the tail continues part1's sentence
           -- inner align(left): the outer align(right) (which slides the
           -- column to the figure's free side) would otherwise right-align
           -- every text line in it
-          local narrow = string.format(
-            '#block(width: 100%% - %s - 12pt)[\n#align(left)[\n%s\n]\n]', w, text)
+          -- open/close raw, tail stays AST: an inner pandoc.write of the
+          -- tail would re-render citeproc's resolved Cite nodes as raw
+          -- @keys (no citeproc context in a nested write)
+          local open = string.format('#block(width: 100%% - %s - 12pt)[\n#align(left)[\n', w)
+          local close = ']\n]'
           -- a bottom-LEFT figure leaves the narrow column on the right:
           -- slide the whole box to the right margin (beside the figure)
           if corner:find('left') then
-            narrow = '#align(right)[\n' .. narrow .. '\n]'
+            open = '#align(right)[\n' .. open
+            close = close .. '\n]'
           end
-          out[#out + 1] = pandoc.RawBlock('typst', narrow)
+          out[#out + 1] = pandoc.RawBlock('typst', open)
+          out[#out + 1] = pandoc.Para(p2)
+          out[#out + 1] = pandoc.RawBlock('typst', close)
         end
       else
         out[#out + 1] = pandoc.RawBlock('typst',
@@ -271,10 +276,13 @@ function Pandoc(doc)
         -- placement but nothing follows to wrap: standalone at its width
         out[#out + 1] = pandoc.RawBlock('typst', figureCode(img, cap, w, id))
       else
-        local text = pandoc.write(pandoc.Pandoc(cell), 'typst')
+        -- open the macro raw, keep the cell as AST, close after it: an
+        -- inner pandoc.write of the cell would re-render citeproc's
+        -- resolved Cite nodes as raw @keys (no citeproc in a nested write)
         out[#out + 1] = pandoc.RawBlock('typst',
-          string.format('#ink-wrap(side: "%s", width: %s,\n%s,\n[\n%s\n])',
-            pl, w, figureCode(img, cap, '100%', id), text))
+          string.format('#ink-wrap(side: "%s", width: %s,\n%s,\n[', pl, w, figureCode(img, cap, '100%', id)))
+        for _, b in ipairs(cell) do out[#out + 1] = b end
+        out[#out + 1] = pandoc.RawBlock('typst', '])')
       end
       i = j
     end

@@ -29,7 +29,7 @@ const HELP = [
   'fit · zoom in · zoom out · zoom 200(%)',
   'undo · redo · delete · dup · group · ungroup · raise · lower',
   'select all · clear · save · open /abs/path.svg · help',
-  'doc: export pdf|docx|pptx · fit <n> · bundle · cite <query> · new doc <name>',
+  'doc: export pdf|docx|pptx · fit <n> · bundle · check · cite <query> · new doc <name>',
   'doc editor: [@ cites · # refs · ! includes · ![ figures · $$ ai — all pop up options',
   'refs: refs (manager) · import doi <doi>',
 ].join('  |  ');
@@ -104,6 +104,7 @@ export class CommandBar {
     // doc-mode verbs (only while a document is open; docCommand says so)
     if (lower.startsWith('export ') && c.docCommand('export', arg)) return;
     if (lower === 'bundle' && c.docCommand('bundle', '')) return;
+    if (lower === 'check' && c.docCommand('check', '')) return;
     if (lower.startsWith('cite ') && c.docCommand('cite', arg)) return;
     if (lower.startsWith('new doc ') && c.docCommand('newdoc', arg)) return;
     if (lower === 'refs' && c.docCommand('refs', '')) return;

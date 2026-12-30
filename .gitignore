@@ -25,3 +25,6 @@ slurm-*.out
 
 # the clipper bundle, built from extension/ for download over the dev server
 public/ink-clipper.zip
+
+# scratch/probe files (deck copies, typst probes) — never commit
+.tmp/

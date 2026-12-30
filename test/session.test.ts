@@ -53,6 +53,29 @@ describe('parseSession', () => {
     const s: Session = { open: ['/a/x.md', '/a/f.svg'], active: '/a/f.svg' };
     expect(parseSession(serializeSession(s), null)).toEqual(s);
   });
+
+  it('carries the library and which view of it was on screen', () => {
+    // the table was showing: the shown flag rides along
+    const shown: Session = {
+      open: ['/a/x.md', '/r/lib.bib'],
+      active: '/r/lib.bib',
+      library: '/r/lib.bib',
+      tableShown: true,
+    };
+    expect(parseSession(serializeSession(shown), null)).toEqual(shown);
+    // a table in the background keeps the library but not the flag
+    const bg: Session = { open: ['/a/x.md', '/r/lib.bib'], active: '/a/x.md', library: '/r/lib.bib' };
+    expect(parseSession(serializeSession(bg), null)).toEqual(bg);
+  });
+
+  it('drops a library that is not in the set or not a .bib', () => {
+    expect(
+      parseSession(j({ open: ['/a/x.md'], active: '/a/x.md', library: '/r/gone.bib' }), null),
+    ).toEqual({ open: ['/a/x.md'], active: '/a/x.md' });
+    expect(
+      parseSession(j({ open: ['/a/x.md', '/a/x.style'], active: '/a/x.md', library: '/a/x.style' }), null),
+    ).toEqual({ open: ['/a/x.md', '/a/x.style'], active: '/a/x.md' });
+  });
 });
 
 describe('serializeSession', () => {
@@ -98,5 +121,28 @@ describe('restorePlan', () => {
     expect(plan.tabs).toEqual(['/a/x.md']);
     expect(plan.figure).toBeNull(); // no point opening it twice
     expect(plan.active).toBe('/a/f.svg');
+  });
+
+  it('plans the library apart from a text tab of the same file', () => {
+    // background table: still loaded, but the text tab is what the strip shows
+    const bg = restorePlan({
+      open: ['/a/x.md', '/r/lib.bib'],
+      active: '/a/x.md',
+      library: '/r/lib.bib',
+    });
+    expect(bg.library).toBe('/r/lib.bib');
+    expect(bg.libraryShown).toBe(false);
+    expect(bg.text).toBe('/r/lib.bib'); // the tab strip still gets the file
+    // table on screen: App must restore refs mode, not the raw text
+    const shown = restorePlan({
+      open: ['/r/lib.bib'],
+      active: '/r/lib.bib',
+      library: '/r/lib.bib',
+      tableShown: true,
+    });
+    expect(shown.libraryShown).toBe(true);
+    // same path active but the flag says the text view was up
+    const asText = restorePlan({ open: ['/r/lib.bib'], active: '/r/lib.bib', library: '/r/lib.bib' });
+    expect(asText.libraryShown).toBe(false);
   });
 });

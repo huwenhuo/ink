@@ -128,7 +128,9 @@ chrome.action.onClicked.addListener(async (tab) => {
     const j = await r.json().catch(() => ({}));
     if (j.ok) {
       await flash(tab.id, '✓');
-      notify(j.dup ? `Already in library: ${j.key}` : `Saved ${j.key}`);
+      // the server says WHICH bib it wrote (the one Ink last opened/used)
+      const into = j.path ? ` → ${j.path.split('/').pop()}` : '';
+      notify(j.dup ? `Already in library: ${j.key}${into}` : `Saved ${j.key}${into}`);
     } else {
       await flash(tab.id, '✗');
       notify(`Ink refused: ${j.errors ?? `HTTP ${r.status}`}`);

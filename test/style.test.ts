@@ -27,6 +27,15 @@ describe('parseStyle', () => {
     expect(r.typst).toBe('#show figure.caption: set text(size: 9pt, style: "italic")\n');
   });
 
+  it('align gets its own set rule (paragraph property, not text)', () => {
+    const r = parseStyle('caption { size: 9pt; align: left }');
+    expect(r.ok).toBe(true);
+    expect(r.typst).toContain('#show figure.caption: set text(size: 9pt)');
+    expect(r.typst).toContain('#show figure.caption: set align(left)');
+    expect(r.styles?.caption?.align).toBe('left');
+    expect(parseStyle('caption { align: justify)').ok).toBe(false);
+  });
+
   it('hex colors become rgb(), names pass through', () => {
     const r = parseStyle('strong { color: #b31824 }\nem { color: navy }');
     expect(r.ok).toBe(true);

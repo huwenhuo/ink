@@ -105,6 +105,17 @@ export async function apiInkwell(): Promise<string> {
   return (await r.json()) as string;
 }
 
+/** Tell the server which .bib is "current" (the active doc's bibliography,
+ *  an opened .bib tab, the refs manager's library) — the browser clipper
+ *  appends there instead of the default library.bib. Fire and forget. */
+export function apiActiveBib(path: string): void {
+  fetch(apiUrl('refs/active-bib'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path }),
+  }).catch(() => {});
+}
+
 /** True when the server can stat the path (exists and inside the roots). */
 export async function apiExists(path: string): Promise<boolean> {
   const r = await fetch(`${apiUrl('stat')}?path=${encodeURIComponent(path)}`);

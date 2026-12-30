@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './dom-shim.ts'; // jsdom lacks Range client rects; CodeMirror needs them
 import { describe, expect, it } from 'vitest';
 import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { CodeEditor } from '../src/ui/CodeEditor.ts';
@@ -102,15 +103,61 @@ describe('! include completion', () => {
     expect(ed.value).toBe('!INCLUDE[methods.md]');
   });
 
-  it('reminds of the syntax on bare !', async () => {
+  it('offers figure templates and the include on bare !', async () => {
     const ed = editorWithBib();
     ed.setIncludeOptions(['methods.md']);
     ed.value = 'next: ';
     ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
     await type(ed, '!');
     expect(completionStatus(ed.view.state)).toBe('active');
+    const labels = currentCompletions(ed.view.state)!.map((o) => o.label);
+    expect(labels.some((l) => String(l).startsWith('![caption](path){width=42%'))).toBe(true);
+    expect(labels).toContain('!INCLUDE[other.md]');
+    acceptCompletion(ed.view); // fuzzy sort may lead with either figure template
+    expect(ed.value).toMatch(/^next: !\[caption\]\(figure\.svg\)\{/);
+  });
+
+  it('completes real figure paths inside ![cap](', async () => {
+    const ed = new CodeEditor(() => {});
+    ed.setFigureOptions(['../figure/001_spider.svg', 'local.png']);
+    ed.value = '![cap';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '](');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    const labels = currentCompletions(ed.view.state)!.map((o) => o.label);
+    expect(labels).toContain('../figure/001_spider.svg');
     acceptCompletion(ed.view);
-    expect(ed.value).toBe('next: !INCLUDE[]');
+    expect(ed.value).toBe('![cap](../figure/001_spider.svg)');
+  });
+});
+
+describe('popup keys through the vim keymap', () => {
+  /** vim hooks keydown as a DOM handler (before every keymap), so these
+   *  dispatch real key events — acceptCompletion() alone never proved the
+   *  keys reach the popup. */
+  function press(ed: CodeEditor, k: string): void {
+    ed.view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  }
+
+  it('Tab accepts the highlighted option', async () => {
+    const ed = editorWithBib();
+    ed.value = 'see [';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '@Par');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    press(ed, 'Tab');
+    expect(ed.value).toBe('see [@Pardoll_2012]');
+  });
+
+  it('ArrowDown moves the selection and Tab accepts that one', async () => {
+    const ed = editorWithBib();
+    ed.value = 'see [';
+    ed.view.dispatch({ selection: { anchor: ed.view.state.doc.length } });
+    await type(ed, '@');
+    expect(completionStatus(ed.view.state)).toBe('active');
+    press(ed, 'ArrowDown');
+    press(ed, 'Tab');
+    expect(ed.value).toBe('see [@Shannon_2001]');
   });
 });
 

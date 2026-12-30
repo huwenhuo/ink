@@ -6,7 +6,7 @@
  * macros and every other entry stay byte-identical on save.
  */
 
-import { apiUrl, apiInkwell, apiRoots, FileWatcher, ServerFileLink } from '../../core/doc/FileLink';
+import { apiActiveBib, apiUrl, apiInkwell, apiRoots, FileWatcher, ServerFileLink } from '../../core/doc/FileLink';
 import { appendEntry, editEntry, removeEntry, uniqueKey } from '../cite/bibEdit';
 import {
   bibDisplayAuthor,
@@ -21,6 +21,8 @@ export interface RefsModuleDeps {
   host: HTMLElement; // #stage-host
   status: (t: string) => void;
   onActiveChanged: (active: boolean) => void;
+  /** "Text" in the toolbar: show the library as a plain text tab instead. */
+  onShowText?: () => void;
 }
 
 interface PubmedHit {
@@ -106,6 +108,7 @@ export class RefsModule {
     mk('PubMed', 'search PubMed and import', () => this.openPubMed());
     mk('New', 'blank entry', () => this.startCreate());
     mk('Save', 'write the library back (Ctrl+S)', () => void this.save());
+    mk('Text', 'open this file as plain text (the raw .bib)', () => this.deps.onShowText?.());
     this.dirtyMark = el('span', 'doc-dirty');
     bar.append(this.dirtyMark);
 
@@ -117,10 +120,11 @@ export class RefsModule {
     this.detailEl = el('div', 'refs-detail');
     body.append(left, this.detailEl);
 
-    // order: path, search, chips, then buttons
+    // one left-packed row: buttons, then the filter box and tag chips;
+    // the library path lives in the status bar (loadPath) and the element
+    // is kept unmounted just to hold the current value
     this.root.append(bar, body);
-    bar.prepend(this.searchInput, this.chipsEl);
-    bar.prepend(this.pathInput);
+    bar.append(this.searchInput, this.chipsEl);
     deps.host.append(this.root);
 
     this.root.addEventListener('keydown', (e) => {
@@ -191,6 +195,8 @@ export class RefsModule {
       this.setBuffer(text, false);
       this.selected = '';
       this.render();
+      // the manager's library becomes the clipper's target too (last wins)
+      apiActiveBib(path);
       this.deps.status(`${path} · ${this.entries.length} entries`);
     } catch (err) {
       this.deps.status(`cannot read ${path}: ${String(err)} — create it? [New] then Save needs a path`);
@@ -248,6 +254,14 @@ export class RefsModule {
   /** App routes FileBrowser picks ending in .bib here. */
   async openPicked(path: string): Promise<void> {
     if (!this.active) await this.enter();
+    await this.loadPath(path);
+  }
+
+  /** Session restore: load the library *without* showing refs mode, so the
+   *  table is ready the moment 📚 is pressed. Refused while dirty — a reload
+   *  must not silently drop unsaved entry edits. */
+  async openQuiet(path: string): Promise<void> {
+    if (this.dirty) return;
     await this.loadPath(path);
   }
 

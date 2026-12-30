@@ -1,10 +1,12 @@
 import {
+  apiActiveBib,
   apiUrl,
   apiExists,
   apiInkwell,
   apiRoots,
   apiWriteFile,
   FileWatcher,
+  relpath,
   ServerFileLink,
   type FileLink,
 } from '../../core/doc/FileLink';
@@ -124,6 +126,7 @@ export function pagesMax(md: string): number {
 
 export class DocModule {
   private root: HTMLDivElement;
+  private srcPane: HTMLElement;
   private editor: CodeEditor;
   private prevEl!: HTMLElement;
   private splitEl!: HTMLElement;
@@ -143,6 +146,10 @@ export class DocModule {
   private fitBox: HTMLDivElement;
   private pendingBox: HTMLDivElement; // "Rendering x.md…" while a fresh doc compiles
   private lastSyncedPara = -1; // editor→page scroll sync: last block we scrolled to
+  /** the PDF iframe's URL without fragment; the native viewer can only be
+   *  re-pointed (src + #page=N reloads it at that page), never scrolled */
+  private pdfSrc = '';
+  private lastSyncedPdfPage = -1;
   private dirtyMark: HTMLSpanElement;
   private link: FileLink | null = null;
   private watcher: FileWatcher | null = null;
@@ -151,6 +158,18 @@ export class DocModule {
   private tabBar: HTMLElement;
   private savedText = '';
   private dirty = false;
+  /** a page edit is in flight (caret inside an Edit-view block) */
+  private editLocked = false;
+  /** a page edit was made and not yet saved — the Edit segment says Save */
+  private pagePending = false;
+  /** talk mode: preview only, browser full screen */
+  private presenting = false;
+  /** one PNG per page from the last compile — the slideshow surface */
+  private slideUrls: string[] = [];
+  private slideBox?: HTMLDivElement;
+  private slideImg?: HTMLImageElement;
+  private slideNum?: HTMLSpanElement;
+  private slideIdx = 0;
   private compiling = false;
   private queued = false;
   private lastPages = 0;
@@ -160,6 +179,8 @@ export class DocModule {
   private refsBox: HTMLDivElement;
   private checkBox: HTMLDivElement;
   private placeBox: HTMLDivElement;
+  private tocBox: HTMLDivElement;
+  private tocList: HTMLDivElement;
   private stylePane: StylePane;
   private stylePath: string | null = null;
   private bibEntries: BibEntry[] = [];
@@ -173,6 +194,7 @@ export class DocModule {
 
     const src = document.createElement('div');
     src.className = 'doc-src';
+    this.srcPane = src;
     this.tabBar = deps.tabHost;
     const bar = document.createElement('div');
     bar.className = 'doc-toolbar';
@@ -185,27 +207,23 @@ export class DocModule {
       bar.append(b);
       return b;
     };
-    // PDF export lives in the command bar (`export pdf`); the preview pane
-    // already renders the PDF — these two are real deliverables, kept as
-    // icons so the toolbar stays one line
-    mk('DOCX', 'export .docx to pdf_files/ (citations resolved)', () => void this.compile('docx', true));
-    mk('PPTX', 'export .pptx to pdf_files/ (one slide per # heading)', () => void this.compile('pptx', true));
-    mk('Cite', 'search the bib library, insert [@key] at the caret', () => this.citePanel.toggle());
-    mk('Fit', 'shrink figures/margins/font to fit a page budget', () => {
-      const ask = prompt('Fit to how many pages?', String(pagesMax(this.editor.value) || 2));
-      const n = ask ? parseInt(ask, 10) : NaN;
-      if (Number.isFinite(n) && n >= 1) void this.fitTo(n);
-    });
-    mk('Bundle', 'tar.gz of doc + figures + bib + Makefile', () => void this.bundleDoc());
-    mk('Refs', 'list of [@keys] used in this doc — click to jump', () => {
+    // Symbols only — thirteen words would wrap the toolbar; every button
+    // carries its meaning in the hover tooltip (PDF export lives in the
+    // command bar: `export pdf`).
+    mk('📄', 'export DOCX to pdf_files/ (citations resolved)', () => void this.compile('docx', true));
+    mk('🎞', 'export PPTX to pdf_files/ (one slide per # heading)', () => void this.compile('pptx', true));
+    mk('🔖', 'Cite: search the bib library, insert [@key] at the caret', () => this.citePanel.toggle());
+    // Fit and Bundle have buttons no longer — `fit <n>` / `bundle` in the
+    // command bar (see CommandBar docCommand)
+    mk('📑', 'Used refs: [@keys] used in this doc — click to jump', () => {
       this.refsBox.hidden = !this.refsBox.hidden;
       if (!this.refsBox.hidden) this.renderRefs();
     });
-    mk('Check', 'pre-submission checklist (title, citations, figures, budgets)', () => {
-      this.checkBox.hidden = !this.checkBox.hidden;
-      if (!this.checkBox.hidden) void this.renderCheck();
-    });
-    mk('Style', 'show/edit the stylesheet — the rule for the current line glows', () => {
+    mk('☰', 'Contents: heading outline of this doc — click jumps the caret (preview follows)', () =>
+      this.toggleToc(),
+    );
+    // Check has no button — `check` in the command bar (see toggleCheck)
+    mk('🎨', 'Style: show/edit the stylesheet — the rule for the current line glows', () => {
       if (!this.stylePath) {
         this.deps.status('this doc has no `stylesheet:` in its frontmatter');
         return;
@@ -213,7 +231,7 @@ export class DocModule {
       this.stylePane.toggle();
       if (this.stylePane.shown) this.revealStyleRule();
     });
-    mk('Place', 'pin figures to page corners — writes figure#label { at: … } into the stylesheet', () => {
+    mk('📍', 'Place: pin figures to page corners — writes figure#label { at: … } into the stylesheet', () => {
       if (!this.stylePath) {
         this.deps.status('this doc has no `stylesheet:` in its frontmatter');
         return;
@@ -221,11 +239,15 @@ export class DocModule {
       this.placeBox.hidden = !this.placeBox.hidden;
       if (!this.placeBox.hidden) this.renderPlace();
     });
-    mk('Preview', 'show/hide the PDF pane (remembered)', () => {
+    mk('👁', 'Preview: show/hide the PDF pane (remembered)', () => {
       this.setPrev(this.prevEl.hidden);
       if (!this.prevEl.hidden) void this.compile('pdf');
     });
-    this.renderBtn = mk('Render', 'compile the PDF now — nothing compiles while you type', () =>
+    mk('⬇', 'Save PDF: download the compiled PDF to your computer', () => void this.downloadPdf());
+    mk('📽', 'Present: talk mode, the preview alone full screen — Esc or click again to exit', () =>
+      void this.togglePresent(),
+    );
+    this.renderBtn = mk('🔄', 'Render: compile the PDF now — nothing compiles while you type', () =>
       void this.compile('pdf'),
     );
     this.dirtyMark = document.createElement('span');
@@ -255,6 +277,15 @@ export class DocModule {
     this.placeBox = document.createElement('div');
     this.placeBox.className = 'doc-place';
     this.placeBox.hidden = true;
+    // heading outline, docked left where the element tree sits in svg mode
+    this.tocBox = document.createElement('div');
+    this.tocBox.className = 'doc-toc';
+    this.tocBox.hidden = true;
+    const tocTitle = document.createElement('div');
+    tocTitle.className = 'tree-title';
+    tocTitle.textContent = 'Contents';
+    this.tocList = document.createElement('div');
+    this.tocBox.append(tocTitle, this.tocList);
     this.stylePane = new StylePane({
       onSave: (text) => this.saveStyle(text),
       onDirty: () => this.updateTitle(),
@@ -294,6 +325,24 @@ export class DocModule {
       // is also the drift guard: the surface declares HtmlStyle locally, so
       // renaming or retyping a mirrored field in parseStyle fails tsc here.
       style: () => parseStyle(this.stylePane.current),
+      // caret in a paragraph → show its markdown, like Page's click-to-jump
+      onBlockFocus: (i) => {
+        const r = this.htmlEdit.blockRange(i);
+        if (r) this.editor.selectRange(r.start, r.end);
+      },
+      // deliberate friction: while a page-edit is in flight the source pane
+      // is read-only and dimmed — commit (click away) before writing there.
+      onEditLock: (locked) => {
+        this.editor.setEditable(!locked);
+        this.srcPane.classList.toggle('locked', locked);
+        if (locked) this.deps.status('editing on the page — click Save (or click away) to commit');
+        this.editLocked = locked;
+        // the surface unlocks BEFORE committing (focusout order), so the
+        // dirty read below is one commit behind; pagePending is a "needs
+        // your Save click" hint, not a diff check — set it on every leave.
+        if (!locked) this.pagePending = true;
+        this.updateEditSeg();
+      },
     });
     this.viewSeg = document.createElement('div');
     this.viewSeg.className = 'pv-seg';
@@ -303,12 +352,21 @@ export class DocModule {
       b.textContent = label;
       b.title = title;
       b.dataset.v = v;
-      b.addEventListener('click', () => this.setView(v));
+      // clicking the ALREADY-active segment means "refresh this preview":
+      // typing never recompiles or re-renders, it only pulses this button.
+      // Exception: the Edit segment doubles as Save while a page edit is
+      // in flight or pending — clicking it commits + saves, then says Edit.
+      b.addEventListener('click', () => {
+        if (v === 'edit' && this.view === 'edit' && (this.editLocked || this.pagePending)) {
+          void this.savePageEdit();
+        } else if (this.view === v) this.refreshPreview();
+        else this.setView(v);
+      });
       this.viewSeg.append(b);
     };
-    seg('pages', 'Page', 'interactive page images (click a paragraph to jump to its source)');
-    seg('pdf', 'PDF', 'native PDF viewer (text selection, search)');
-    seg('edit', 'Edit', 'edit paragraphs right on the page — writes markdown back into the source');
+    seg('pages', 'Page', 'interactive page images (click a paragraph to jump to its source) — click again to re-render after typing');
+    seg('pdf', 'PDF', 'native PDF viewer (text selection, search) — click again to recompile');
+    seg('edit', 'Edit', 'edit paragraphs right on the page — writes markdown back into the source; click again to re-render after typing');
     this.errBox = document.createElement('div');
     this.errBox.className = 'doc-err';
     this.errBox.hidden = true;
@@ -329,12 +387,17 @@ export class DocModule {
     );
 
     const split = document.createElement('div');
-    this.root.append(src, split, prev);
+    this.root.append(this.tocBox, src, split, prev);
     makeSplitter({ handle: split, target: src, prop: 'flexBasis', min: 260, storageKey: 'ink.doc.srcW' });
     this.prevEl = prev;
     this.splitEl = split;
     if (localStorage.getItem('ink.doc.prev') === '0') this.setPrev(false);
     deps.host.append(this.root);
+    // Esc (or the viewer's own exit button) leaves full screen: leave talk
+    // mode with it, so the source pane is never left invisibly hidden
+    document.addEventListener('fullscreenchange', () => {
+      if (this.presenting && !document.fullscreenElement) this.setPresent(false);
+    });
   }
 
   get active(): boolean {
@@ -350,6 +413,111 @@ export class DocModule {
     this.prevEl.hidden = !show;
     this.splitEl.hidden = !show;
     localStorage.setItem('ink.doc.prev', show ? '1' : '0');
+  }
+
+  /**
+   * Talk mode: the preview alone in browser full screen. The fullscreen
+   * request must ride the click gesture, so it goes out BEFORE any compile
+   * await; a compile still pending just fills the (already full-screen)
+   * pane when it lands. Esc leaves via the browser's own exit, which the
+   * fullscreenchange listener below turns off the mode too.
+   */
+  private async togglePresent(): Promise<void> {
+    if (this.presenting) {
+      this.setPresent(false);
+      return;
+    }
+    this.setPrev(true);
+    this.setPresent(true);
+    try {
+      await this.root.requestFullscreen();
+    } catch {
+      // no fullscreen (or no gesture): undo the mode, keep the preview pane
+      this.setPresent(false);
+      this.deps.status('the browser refused full screen — try again from the Present button click');
+    }
+    if (this.slideUrls.length === 0) await this.compile('pdf');
+  }
+
+  private setPresent(on: boolean): void {
+    this.presenting = on;
+    this.root.classList.toggle('presenting', on);
+    if (on && this.slideUrls.length) this.showSlides();
+    else this.hideSlides();
+    if (!on && document.fullscreenElement === this.root) void document.exitFullscreen().catch(() => {});
+  }
+
+  /* ---- slideshow (present mode with compiled pages) ---- */
+
+  private slideKeys = (e: KeyboardEvent): void => {
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) {
+      e.preventDefault();
+      this.slideTo(this.slideIdx + 1);
+    } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) {
+      e.preventDefault();
+      this.slideTo(this.slideIdx - 1);
+    } else if (e.key === 'Home') this.slideTo(0);
+    else if (e.key === 'End') this.slideTo(this.slideUrls.length - 1);
+  };
+
+  private showSlides(): void {
+    if (!this.slideBox) {
+      this.slideBox = document.createElement('div');
+      this.slideBox.className = 'doc-slides';
+      this.slideImg = document.createElement('img');
+      this.slideNum = document.createElement('span');
+      this.slideBox.append(this.slideImg, this.slideNum);
+      // left third goes back, the rest forward — no controls to hit
+      this.slideBox.addEventListener('click', (e) =>
+        this.slideTo(this.slideIdx + (e.clientX < window.innerWidth / 3 ? -1 : 1)),
+      );
+      this.root.appendChild(this.slideBox);
+    }
+    if (this.slideBox.hidden) this.slideIdx = 0; // fresh show; a recompile mid-talk keeps the page
+    this.slideBox.hidden = false;
+    this.paintSlide();
+    window.addEventListener('keydown', this.slideKeys);
+  }
+
+  private hideSlides(): void {
+    if (this.slideBox) this.slideBox.hidden = true;
+    window.removeEventListener('keydown', this.slideKeys);
+  }
+
+  private slideTo(i: number): void {
+    this.slideIdx = Math.max(0, Math.min(this.slideUrls.length - 1, i));
+    this.paintSlide();
+  }
+
+  private paintSlide(): void {
+    if (!this.slideImg || !this.slideNum || !this.slideUrls.length) return;
+    this.slideImg.src = this.slideUrls[this.slideIdx];
+    this.slideNum.textContent = `${this.slideIdx + 1} / ${this.slideUrls.length}`;
+    const nx = new Image();
+    nx.src = this.slideUrls[Math.min(this.slideUrls.length - 1, this.slideIdx + 1)];
+  }
+
+  /** Download the last compiled PDF. The server copy lives in the doc's
+   *  hidden .ink-build/ and is overwritten by the next compile — this is
+   *  the way to get it onto the laptop. */
+  private async downloadPdf(): Promise<void> {
+    if (!this.pdfSrc) await this.compile('pdf');
+    if (!this.pdfSrc) {
+      this.deps.status('nothing to download — the PDF did not compile');
+      return;
+    }
+    try {
+      const blob = await (await fetch(this.pdfSrc)).blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const label = this.link instanceof ServerFileLink ? this.link.label : 'document';
+      a.download = label.replace(/\.(md|markdown)$/i, '') + '.pdf';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      this.deps.status(`downloading ${a.download}`);
+    } catch (err) {
+      this.deps.status(`PDF download failed: ${String(err)}`);
+    }
   }
 
   /** Open (or reload) a markdown document. */
@@ -380,6 +548,8 @@ export class DocModule {
       this.htmlEdit.render(text, this.editBlocks(text), this.editOpts()); // honest even while hidden
       // the old doc's render must not linger: blank it and say what's coming
       this.iframe.src = 'about:blank';
+      this.pdfSrc = '';
+      this.lastSyncedPdfPage = -1;
       this.errBox.hidden = true;
       this.pendingBox.textContent = `Rendering ${name}…`;
       this.pendingBox.hidden = false;
@@ -397,6 +567,7 @@ export class DocModule {
     if (sheetRef !== curName) void this.loadStyle(this.editor.value);
     this.updateTitle();
     this.updateRefOptions();
+    if (!this.tocBox.hidden) this.renderToc();
     void this.updateIncludeOptions();
     void this.loadBib(text);
     void this.loadStyle(text);
@@ -692,6 +863,7 @@ time (relative to this doc; never edited on disk).
   }
 
   exit(): void {
+    this.setPresent(false);
     this.stash();
     this.root.style.display = 'none';
     this.deps.onActiveChanged(false);
@@ -715,6 +887,8 @@ time (relative to this doc; never edited on disk).
       this.savedText = this.editor.value;
       this.setDirty(false);
       await this.watcher?.syncBaseline();
+      this.pagePending = false;
+      this.updateEditSeg();
       this.deps.status(`Saved → ${this.link.label}`);
       void this.compile('pdf');
     } catch (err) {
@@ -741,6 +915,60 @@ time (relative to this doc; never edited on disk).
 
   exportPptx(): void {
     void this.compile('pptx', true);
+  }
+
+  /** `check` command: pre-submission checklist (words/pages budgets,
+   *  unknown cite keys, missing figure files). */
+  toggleCheck(): void {
+    this.checkBox.hidden = !this.checkBox.hidden;
+    if (!this.checkBox.hidden) void this.renderCheck();
+  }
+
+  /** ☰ — heading outline in the element-tree slot; click jumps the caret,
+   *  and the existing cursor→preview sync scrolls the page along. */
+  toggleToc(): void {
+    this.tocBox.hidden = !this.tocBox.hidden;
+    if (!this.tocBox.hidden) this.renderToc();
+  }
+
+  private renderToc(): void {
+    this.tocList.textContent = '';
+    let fence = false;
+    let off = 0;
+    let n = 0;
+    let ln = 0;
+    // hierarchical counters: deck = slide numbers (# only), doc = 1, 1.2, …
+    const ctr = [0, 0, 0, 0, 0, 0];
+    for (const line of this.editor.value.split('\n')) {
+      ln++;
+      if (/^(```|~~~)/.test(line.trim())) fence = !fence;
+      const m = fence ? null : /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (m) {
+        n++;
+        const lvl = m[1].length;
+        ctr[lvl - 1]++;
+        ctr.fill(0, lvl);
+        const b = document.createElement('button');
+        b.type = 'button';
+        const num = document.createElement('span');
+        num.className = 'toc-ln';
+        num.textContent = ctr.slice(0, lvl).join('.');
+        b.append(num, document.createTextNode(m[2].replace(/[*_`]/g, '')));
+        b.title = `${m[2]} — line ${ln}`;
+        b.style.paddingLeft = `${8 + (m[1].length - 1) * 12}px`;
+        if (m[1].length === 1) b.classList.add('toc-h1');
+        const from = off;
+        b.addEventListener('click', () => this.editor.selectRange(from, from + line.length));
+        this.tocList.append(b);
+      }
+      off += line.length + 1;
+    }
+    if (!n) {
+      const e = document.createElement('div');
+      e.className = 'panel-empty';
+      e.textContent = 'no headings yet — start a line with #';
+      this.tocList.append(e);
+    }
   }
 
   searchCite(query: string): void {
@@ -1105,6 +1333,8 @@ time (relative to this doc; never edited on disk).
           info: bibDisplayTitle(e),
         })),
       );
+      // this doc's bibliography becomes the clipper's target (last doc wins)
+      apiActiveBib(bibPath);
       this.updateTitle();
     } catch (err) {
       this.deps.status(`bibliography "${ref}" not loaded: ${String(err)} — cite lint off`);
@@ -1119,11 +1349,50 @@ time (relative to this doc; never edited on disk).
     this.setDirty(this.editor.value !== this.savedText);
     this.renderBtn?.classList.add('stale');
     this.updateRefOptions();
-    // keep the HTML edit view in step with source-pane typing (HtmlEdit
-    // defers if the caret is inside a block, so this never fights the user)
+    if (!this.tocBox.hidden) this.renderToc();
+    // typing never re-renders the preview — a long burst of words must not
+    // reflow the page under the writer. The active segment pulses instead;
+    // clicking it (or Render) brings the preview up to date.
+    if (this.view === 'edit' || this.view === 'pages') this.segBtn(this.view)?.classList.add('stale');
+  }
+
+  private segBtn(v: 'pages' | 'pdf' | 'edit'): HTMLButtonElement | null {
+    return this.viewSeg.querySelector(`button[data-v="${v}"]`);
+  }
+
+  /** The Edit segment reads Save while a page edit is in flight or waiting
+   *  to be saved; otherwise it is the plain view switch. */
+  private updateEditSeg(): void {
+    const b = this.segBtn('edit');
+    if (!b) return;
+    const saving = this.view === 'edit' && (this.editLocked || this.pagePending);
+    b.textContent = saving ? 'Save' : 'Edit';
+    b.classList.toggle('issave', saving);
+    b.title = saving
+      ? 'commit the page edit and save the file'
+      : 'edit paragraphs right on the page — writes markdown back into the source; click again to re-render after typing';
+  }
+
+  /** The Save click: commit any in-flight block (blur fires the surface's
+   *  commit), write the file, re-render the page from the saved buffer. */
+  private async savePageEdit(): Promise<void> {
+    const a = document.activeElement as HTMLElement | null;
+    if (a && this.htmlEdit.element.contains(a)) a.blur();
+    this.editLocked = false;
+    if (this.dirty) await this.save();
+    this.pagePending = false;
+    if (this.view === 'edit') this.refreshPreview();
+    this.updateEditSeg();
+  }
+
+  /** The active segment clicked again: re-render the Edit view from the
+   *  buffer, or recompile for Page/PDF (which refreshes both). */
+  private refreshPreview(): void {
     if (this.view === 'edit') {
-      const md = this.editor.value;
-      this.htmlEdit.syncSoon(md, this.editBlocks(md), this.editOpts());
+      this.htmlEdit.render(this.editor.value, this.editBlocks(this.editor.value), this.editOpts());
+      this.segBtn('edit')?.classList.remove('stale');
+    } else {
+      void this.compile('pdf');
     }
   }
 
@@ -1143,15 +1412,37 @@ time (relative to this doc; never edited on disk).
     this.editor.setRefOptions(opts);
   }
 
-  /** Sibling .md files for the `!INCLUDE[` completion (server ls). */
+  /** Sibling .md files for the `!INCLUDE[` completion, and image files for
+   *  the `![cap](…` path completion (server ls): the doc's own folder plus
+   *  the inkwell figure folder, as paths relative to the doc. */
   private async updateIncludeOptions(): Promise<void> {
-    if (!(this.link instanceof ServerFileLink)) return this.editor.setIncludeOptions([]);
+    if (!(this.link instanceof ServerFileLink)) {
+      this.editor.setIncludeOptions([]);
+      this.editor.setFigureOptions([]);
+      return;
+    }
     const dir = this.link.path.replace(/\/[^/]*$/, '');
+    const IMG = /\.(svg|png|jpe?g|gif|webp)$/i;
     try {
-      const r = await fetch(`${apiUrl('ls')}?path=${encodeURIComponent(dir)}`);
-      if (!r.ok) return;
-      const j = (await r.json()) as { files?: { name: string }[] };
-      this.editor.setIncludeOptions((j.files ?? []).map((f) => f.name).filter((n) => /\.(md|markdown)$/i.test(n)));
+      const ls = async (p: string): Promise<string[]> => {
+        const r = await fetch(`${apiUrl('ls')}?path=${encodeURIComponent(p)}`);
+        if (!r.ok) return [];
+        const j = (await r.json()) as { files?: { name: string }[] };
+        return (j.files ?? []).map((f) => f.name);
+      };
+      const here = await ls(dir);
+      this.editor.setIncludeOptions(here.filter((n) => /\.(md|markdown)$/i.test(n)));
+      const imgs = here.filter((n) => IMG.test(n)).map((n) => `${dir}/${n}`);
+      try {
+        const figDir = `${await apiInkwell()}/figure`;
+        imgs.push(...(await ls(figDir)).filter((n) => IMG.test(n)).map((n) => `${figDir}/${n}`));
+      } catch {
+        /* no inkwell; the doc's own folder is enough */
+      }
+      const seen = new Set<string>();
+      this.editor.setFigureOptions(
+        imgs.map((p) => relpath(dir, p)).filter((p) => (seen.has(p) ? false : (seen.add(p), true))),
+      );
     } catch {
       /* offline; completion just stays empty */
     }
@@ -1177,8 +1468,14 @@ time (relative to this doc; never edited on disk).
         this.errBox.hidden = true;
         this.pendingBox.hidden = true;
         const token = Date.now();
-        this.iframe.src = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${token}`;
+        this.pdfSrc = `${apiUrl('file')}?path=${encodeURIComponent(j.out)}&v=${token}`;
+        this.iframe.src = this.pdfSrc;
+        this.lastSyncedPdfPage = -1;
         this.pageView.setData(j.pageImgs, j.paras, token);
+        this.slideUrls = (j.pageImgs ?? []).map(
+          (im) => `${apiUrl('file')}?path=${encodeURIComponent(im.path)}&v=${token}`,
+        );
+        if (this.presenting && this.slideUrls.length) this.showSlides();
         this.applyView();
         this.lastPages = j.pages ?? 0;
         this.figPages = new Map((j.figures ?? []).map((f) => [f.label, f]));
@@ -1191,6 +1488,8 @@ time (relative to this doc; never edited on disk).
         if (this.view === 'edit') this.htmlEdit.syncSoon(text, this.editBlocks(text), this.editOpts());
         if (!this.placeBox.hidden) this.renderPlace();
         this.renderBtn?.classList.remove('stale');
+        // a fresh compile IS the refresh the pulsing segment asked for
+        for (const b of Array.from(this.viewSeg.children)) b.classList.remove('stale');
         this.updateTitle();
         if (final) this.deps.status(`Exported pdf_files/${this.name.replace(/\.md$/i, '')}.pdf (${this.lastPages} pages)`);
       } else if (j.ok && (to === 'docx' || to === 'pptx')) {
@@ -1221,7 +1520,16 @@ time (relative to this doc; never edited on disk).
   private setView(v: 'pages' | 'pdf' | 'edit'): void {
     this.view = v;
     localStorage.setItem('ink.doc.view', v);
-    if (v === 'edit') this.htmlEdit.render(this.editor.value, this.editBlocks(this.editor.value), this.editOpts());
+    // switching into a view is an explicit look — render fresh, drop the pulse
+    if (v === 'edit') {
+      this.htmlEdit.render(this.editor.value, this.editBlocks(this.editor.value), this.editOpts());
+      this.segBtn('edit')?.classList.remove('stale');
+    }
+    // leaving (or re-entering) the page resets the Save affordance; the
+    // buffer keeps its edits, Ctrl+S still works from anywhere
+    this.editLocked = false;
+    this.pagePending = false;
+    this.updateEditSeg();
     this.applyView();
   }
 
@@ -1256,13 +1564,27 @@ time (relative to this doc; never edited on disk).
 
   /** Editor → preview: clicking/typing in the md scrolls the showing
    *  surface (HTML edit view or interactive pages) to the block under the
-   *  cursor; the native PDF iframe can't be scrolled from here. */
+   *  cursor; the PDF view can only jump per page (native viewer, see
+   *  pdfSrc). */
   private syncPreviewToCursor(): void {
     if (!this.htmlEdit.element.hidden) {
       const i = this.htmlEdit.blockIndexAt(this.editor.selectionStart);
       if (i >= 0 && i !== this.lastSyncedPara) {
         this.lastSyncedPara = i;
         this.htmlEdit.scrollToBlock(i);
+      }
+      return;
+    }
+    if (!this.iframe.hidden) {
+      // the native viewer can't be scrolled from here — the most we can do
+      // is re-point it at the page the cursor's block landed on (a reload,
+      // so only on actual page changes)
+      if (!this.pdfSrc || !this.pageView.ready) return;
+      const i = this.pageView.paraIndexAt(this.editor.selectionStart);
+      const page = i >= 0 ? this.pageByBlock?.get(i) : undefined;
+      if (page && page !== this.lastSyncedPdfPage) {
+        this.lastSyncedPdfPage = page;
+        this.iframe.src = `${this.pdfSrc}#page=${page}`;
       }
       return;
     }
@@ -1328,6 +1650,7 @@ time (relative to this doc; never edited on disk).
       this.savedText = text;
       this.setDirty(false);
       this.htmlEdit.render(text, this.editBlocks(text), this.editOpts());
+      if (!this.tocBox.hidden) this.renderToc();
       void this.compile('pdf');
       this.deps.status(`Reloaded ${this.name} (changed on disk)`);
     } catch {

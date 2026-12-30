@@ -21,6 +21,12 @@ export interface Session {
   open: string[];
   /** Which of them was on screen. */
   active: string | null;
+  /** The .bib the refs table holds. A text tab and the manager table are two
+   *  views of the same file, and `open` alone cannot tell them apart. */
+  library?: string | null;
+  /** True when the table (refs mode) was on screen — `active` cannot say it,
+   *  because the same .bib can sit in the table and in a text tab at once. */
+  tableShown?: boolean;
 }
 
 const isDoc = (p: string): boolean => /\.(md|markdown)$/i.test(p);
@@ -30,7 +36,14 @@ const isText = (p: string): boolean => /\.(style|bib)$/i.test(p);
 /** What the strip holds, minus anything a reload cannot make sense of. */
 export function serializeSession(s: Session): string {
   const open = [...new Set(s.open)].filter((p) => RESTORABLE.test(p));
-  return JSON.stringify({ open, active: s.active && open.includes(s.active) ? s.active : null });
+  const active = s.active && open.includes(s.active) ? s.active : null;
+  // omit the key when there is no library: sessions written before it existed
+  // and ones without a bib stay byte-identical to the old shape
+  const library = s.library && open.includes(s.library) && /\.bib$/i.test(s.library) ? s.library : null;
+  if (!library) return JSON.stringify({ open, active });
+  return s.tableShown && active === library
+    ? JSON.stringify({ open, active, library, tableShown: true })
+    : JSON.stringify({ open, active, library });
 }
 
 /** `raw` is `ink.session`, `legacy` the old `ink.lastFile` (read for one
@@ -49,11 +62,17 @@ export function parseSession(raw: string | null, legacy: string | null): Session
     (p): p is string => typeof p === 'string',
   );
   const active = saved ? (typeof saved.active === 'string' ? saved.active : null) : legacy;
+  const lib = saved && typeof saved.library === 'string' ? saved.library : null;
   open = [...new Set(open)].filter((p) => RESTORABLE.test(p));
   if (open.length === 0) return null;
   // an active that is not in the set (closed, deleted, hand-edited) would open
   // a second copy of it, so fall back to the most recent one
-  return { open, active: active && open.includes(active) ? active : open[open.length - 1] };
+  const kept = active && open.includes(active) ? active : open[open.length - 1];
+  const library = lib && open.includes(lib) && /\.bib$/i.test(lib) ? lib : null;
+  // omit the new keys when absent so old sessions compare equal to the old shape
+  if (!library) return { open, active: kept };
+  const tableShown = saved?.tableShown === true && kept === library;
+  return tableShown ? { open, active: kept, library, tableShown } : { open, active: kept, library };
 }
 
 /**
@@ -70,13 +89,21 @@ export function restorePlan(s: Session): {
   tabs: string[];
   figure: string | null;
   text: string | null;
+  library: string | null;
+  /** the table (not a text tab of the same file) was on screen */
+  libraryShown: boolean;
   active: string;
 } {
   const active = s.active ?? s.open[s.open.length - 1];
+  // the library is the refs view of its .bib: it still counts as `text` for
+  // the tab strip, and App decides whether to show the table or the text
+  const library = s.library && s.open.includes(s.library) && /\.bib$/i.test(s.library) ? s.library : null;
   return {
     tabs: s.open.filter((p) => isDoc(p) && p !== active),
     figure: [...s.open].reverse().find((p) => isFigure(p) && p !== active) ?? null,
     text: [...s.open].reverse().find((p) => isText(p) && p !== active) ?? null,
+    library,
+    libraryShown: !!library && s.tableShown === true && active === library,
     active,
   };
 }

@@ -39,6 +39,7 @@ function textCss(p: TextStyleProps | undefined): string {
   if (p.color) d.push(`color: ${p.color}`);
   if (p.bold) d.push('font-weight: 700');
   if (p.style === 'italic') d.push('font-style: italic');
+  if (p.align) d.push(`text-align: ${p.align}`);
   return d.join('; ');
 }
 

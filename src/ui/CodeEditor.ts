@@ -6,7 +6,7 @@
  * convention as the old textarea, so indexOf-based jumps keep working.
  */
 
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Prec } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -22,11 +22,13 @@ import {
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import {
+  acceptCompletion,
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
-  completionKeymap,
+  closeCompletion,
   completionStatus,
+  moveCompletionSelection,
   startCompletion,
   type Completion,
   type CompletionContext,
@@ -146,8 +148,14 @@ export class CodeEditor {
     this.includeFiles = files;
   }
 
+  /** Image paths relative to the open doc, offered inside `![cap](…`. */
+  setFigureOptions(files: string[]): void {
+    this.figureFiles = files;
+  }
+
   private refOptions: CiteOption[] = [];
   private includeFiles: string[] = [];
+  private figureFiles: string[] = [];
 
   /** `#fig:x` cross-refs: typing `#` lists every label defined in the doc;
    *  `#fig:` narrows to figures. Skipped at line start (that's a heading). */
@@ -202,18 +210,82 @@ export class CodeEditor {
       if (!options.length) return null;
       return { from: open.from + '!INCLUDE['.length, options, validFor: /^[^\]]*$/ };
     }
-    const bang = context.matchBefore(/!$/);
-    if (bang && this.includeFiles.length) {
-      return {
-        from: bang.from + 1,
-        options: [
-          // span starts after the typed "!", so apply omits it
-          { label: '!INCLUDE[…]', detail: 'splice another .md in at render time', type: 'text', apply: 'INCLUDE[]' },
-        ],
-        validFor: /^$/,
-      };
-    }
     return null;
+  };
+
+  /** Bare `!`: the two things a bang starts in this dialect — a figure
+   *  (`![…`) and an include (`!INCLUDE[…`). Span starts after the `!`. */
+  private bangSource = (context: CompletionContext): CompletionResult | null => {
+    const bang = context.matchBefore(/!$/);
+    if (!bang) return null;
+    const options: Completion[] = [
+      {
+        label: '![caption](path){width=42% placement=left}',
+        detail: 'figure, floated beside text',
+        type: 'text',
+        apply: '[caption](figure.svg){width=42% placement=left}',
+      },
+      {
+        label: '![caption](path){#fig:id width=60%}',
+        detail: 'figure, full-width and referenceable',
+        type: 'text',
+        apply: '[caption](figure.svg){#fig:id width=60%}',
+      },
+    ];
+    if (this.includeFiles.length) {
+      options.push({
+        label: '!INCLUDE[other.md]',
+        detail: 'splice another .md in at render time',
+        type: 'text',
+        apply: 'INCLUDE[]',
+      });
+    }
+    return { from: bang.from + 1, options, validFor: /^$/ };
+  };
+
+  /** `![cap](…`: complete real image paths (the host lists the doc's
+   *  folder plus the inkwell figure folder, as paths relative to the doc). */
+  private imgPathSource = (context: CompletionContext): CompletionResult | null => {
+    const hit = context.matchBefore(/\[[^\]]*\]\([^)\n]*$/);
+    if (!hit || !this.figureFiles.length) return null;
+    const openAt = hit.text.lastIndexOf('(');
+    const partial = hit.text.slice(openAt + 1).toLowerCase();
+    const options: Completion[] = this.figureFiles
+      .filter((f) => !partial || f.toLowerCase().includes(partial))
+      .slice(0, 100)
+      .map((f) => ({
+        label: f,
+        detail: 'figure file',
+        type: 'text',
+        apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+          const closed = view.state.sliceDoc(to, to + 1) === ')';
+          const insert = `${f}${closed ? '' : ')'}`;
+          view.dispatch({
+            changes: { from, to, insert },
+            selection: { anchor: from + insert.length },
+            scrollIntoView: true,
+          });
+        },
+      }));
+    if (!options.length) return null;
+    return { from: hit.from + openAt + 1, options, validFor: /[^)\n]*$/ };
+  };
+
+  /** Bare `{` on a figure line: the attribute braces people forget. */
+  private braceSource = (context: CompletionContext): CompletionResult | null => {
+    const hit = context.matchBefore(/\{$/);
+    if (!hit) return null;
+    const line = context.state.doc.lineAt(hit.from).text;
+    if (!/\]\(/.test(line)) return null; // only figure lines get the menu
+    return {
+      from: hit.from + 1,
+      options: [
+        { label: '{#fig:id width=60%}', detail: 'referenceable, full-width', type: 'text', apply: '#fig:id width=60%}' },
+        { label: '{width=42% placement=left}', detail: 'float beside text', type: 'text', apply: 'width=42% placement=left}' },
+        { label: '{width=100%}', detail: 'full-width, no id', type: 'text', apply: 'width=100%}' },
+      ],
+      validFor: /^$/,
+    };
   };
 
   /** `![` reminds of the figure syntax (the common case in this app). */
@@ -361,17 +433,49 @@ export class CodeEditor {
             ...searchKeymap,
             ...historyKeymap,
             ...foldKeymap,
-            ...completionKeymap,
           ]),
           autocompletion({
-            override: [this.citeSource, this.refSource, this.includeSource, this.figureSource, this.askSource],
+            override: [
+              this.citeSource,
+              this.refSource,
+              this.includeSource,
+              this.bangSource,
+              this.figureSource,
+              this.imgPathSource,
+              this.braceSource,
+              this.askSource,
+            ],
             icons: false,
             defaultKeymap: false,
           }),
+          this.lockCompartment.of([]),
           darkTheme,
           syntaxHighlighting(mdHighlight),
           markdown(),
           vim(),
+          // vim hooks keydown as a DOM handler, which runs before EVERY
+          // keymap — so while the popup is open, its Tab/↑/↓/Esc must be
+          // claimed at that same DOM level, ahead of vim's own handler.
+          Prec.highest(
+            EditorView.domEventHandlers({
+              keydown(event, view) {
+                if (completionStatus(view.state) !== 'active') return false;
+                if (event.key === 'Tab') {
+                  if (!acceptCompletion(view)) return false;
+                } else if (event.key === 'ArrowDown') {
+                  moveCompletionSelection(true)(view);
+                } else if (event.key === 'ArrowUp') {
+                  moveCompletionSelection(false)(view);
+                } else if (event.key === 'Escape') {
+                  closeCompletion(view);
+                } else {
+                  return false;
+                }
+                event.preventDefault();
+                return true;
+              },
+            }),
+          ),
           keymap.of([
             {
               key: 'Tab',
@@ -438,6 +542,20 @@ export class CodeEditor {
   get selectionEnd(): number {
     return this.view.state.selection.main.to;
   }
+
+  /** Lock/unlock typing here while the Edit view holds the caret — readOnly
+   *  stops vim commands too, editable=false stops the DOM caret. The host's
+   *  own programmatic dispatches (the commit splice) still get through. */
+  setEditable(on: boolean): void {
+    this.view.dispatch({
+      effects: this.lockCompartment.reconfigure([
+        EditorState.readOnly.of(!on),
+        EditorView.editable.of(on),
+      ]),
+    });
+  }
+
+  private lockCompartment = new Compartment();
 
   /** Insert at the caret (replacing any selection); returns true for keymap use. */
   insertText(text: string): boolean {

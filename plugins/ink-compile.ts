@@ -225,6 +225,18 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
           /* export stays valid; figures just stay full-width inline */
         }
       }
+      // slides house style (24 pt Yale-blue Yale 2024 titles + title case):
+      // the typst preset only styles the PDF path, so restyle the pptx too
+      if (to === 'pptx') {
+        try {
+          await run(pythonBin(), [join(process.cwd(), 'scripts', 'pptx_style.py'), outOffice], {
+            cwd: docDir,
+            timeout: 30000,
+          });
+        } catch {
+          /* export stays valid; titles just keep the pandoc template look */
+        }
+      }
       return { ok: true, out: outOffice };
     }
     const pandocArgs = [

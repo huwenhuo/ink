@@ -231,6 +231,22 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
     res.end(JSON.stringify(result));
     return;
   }
+  if (url.pathname === '/ink-api/refs/active-bib' && req.method === 'POST') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    let path = '';
+    try {
+      path = String((JSON.parse(Buffer.concat(chunks).toString('utf8')) as { path?: string }).path ?? '');
+    } catch {
+      /* invalid body -> empty -> rejected below */
+    }
+    const { setActiveBib } = await import('./ink-refs');
+    const result = await setActiveBib(path);
+    res.statusCode = result.ok ? 200 : 422;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(result));
+    return;
+  }
   if (url.pathname === '/ink-api/refs/pubmed' && req.method === 'GET') {
     const { pubmedSearch } = await import('./ink-refs');
     const result = await pubmedSearch(url.searchParams.get('query') ?? '');
@@ -358,9 +374,9 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result));
     } else if (url.pathname === '/ink-api/file' && req.method === 'POST') {
-      if (!/\.(svg|md|bib|style)$/i.test(path)) {
+      if (!/\.(svg|md|bib|style|csl)$/i.test(path)) {
         res.statusCode = 400;
-        res.end('only .svg/.md/.bib/.style writes are allowed');
+        res.end('only .svg/.md/.bib/.style/.csl writes are allowed');
         return;
       }
       const chunks: Buffer[] = [];

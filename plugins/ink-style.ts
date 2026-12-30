@@ -32,6 +32,7 @@ export interface TextStyleProps {
   color?: string;
   bold?: boolean;
   style?: string;
+  align?: string;
 }
 
 export interface StyleResult {
@@ -121,6 +122,7 @@ export function parseStyle(src: string): StyleResult {
 
     const textArgs: string[] = [];
     const pageArgs: string[] = [];
+    let alignVal = '';
     for (const p of props) {
       const [rawKey, ...rest] = p.split(':');
       const key = rawKey.trim().toLowerCase();
@@ -175,11 +177,19 @@ export function parseStyle(src: string): StyleResult {
       }
 
       // text-ish selectors
-      if (!TEXT_PROPS.includes(key as (typeof TEXT_PROPS)[number])) {
-        bad(`want one of: ${TEXT_PROPS.join(', ')}`);
+      if (key !== 'align' && !TEXT_PROPS.includes(key as (typeof TEXT_PROPS)[number])) {
+        bad(`want one of: ${TEXT_PROPS.join(', ')}, align`);
         continue;
       }
       const styleProps: TextStyleProps = (styles[selector] ??= {});
+      if (key === 'align') {
+        if (!/^(left|center|right)$/.test(value)) bad('want left, center or right');
+        else {
+          alignVal = value;
+          styleProps.align = value;
+        }
+        continue;
+      }
       if (key === 'size') {
         if (!SIZE_RE.test(value) || value.endsWith('%')) bad('want a size like 10pt');
         else {
@@ -212,7 +222,8 @@ export function parseStyle(src: string): StyleResult {
 
     if (base === 'page' && pageArgs.length) sets.push(`#set page(${pageArgs.join(', ')})`);
     if (base === 'text' && textArgs.length) sets.push(`#set text(${textArgs.join(', ')})`);
-    if (textArgs.length && base !== 'text') {
+    if (base === 'text' && alignVal) sets.push(`#set align(${alignVal})`);
+    if ((textArgs.length || alignVal) && base !== 'page' && base !== 'text') {
       const target = hLevel
         ? hLevel[1]
           ? `heading.where(level: ${hLevel[1]})`
@@ -220,7 +231,9 @@ export function parseStyle(src: string): StyleResult {
         : base === 'caption'
           ? 'figure.caption'
           : base;
-      shows.push(`#show ${target}: set text(${textArgs.join(', ')})`);
+      if (textArgs.length) shows.push(`#show ${target}: set text(${textArgs.join(', ')})`);
+      // align is a paragraph property, not a text property: its own set rule
+      if (alignVal) shows.push(`#show ${target}: set align(${alignVal})`);
     }
   }
 

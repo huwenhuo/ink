@@ -1315,3 +1315,55 @@ one is a deliberate blank — no resurrection from localStorage); local is
 the fallback when the server has none or the API is off. start.sh without
 files deletes a stale launch.json so old ?open links can't revive files.
 Restarted blank (`./start.sh ~/repos/inkwell`), seeded `{"open":[]}`.
+
+# 2026-12-30 – Deck polish + talk mode + Contents panel
+
+Journal-club deck work (il4) drove four app features.
+
+## Slide titles: house style + title case (typst + pptx)
+
+`slides.typ`: level-1 headings render 24 pt bold Yale blue (#00356B),
+title-cased by a node-walking `titlecase()` (small-word list, hyphen
+segments capitalized except dash runs, colon re-caps). Typst 0.15 API
+landings: no str.upper (globals only), no array.pos, `join` is a method,
+`{expr}` at line start is literal — only `#{}` executes. pandoc's pptx
+writer ignores typst presets, so `scripts/pptx_style.py` post-processes
+every pptx export with the same style/casing (wired into ink-compile).
+Deck: merged Fig 3a–d + 3e–h into one slide via a `keep`-composite
+(pandoc gives each image block its own slide); gutter snap boundary moved
+to the true zero band (298) so the e/f letters survive.
+
+## Toolbar: symbols, and two buttons retired
+
+Thirteen word-buttons wrapped the toolbar — all are now single symbols
+with hover tooltips. Fit/Bundle/Check buttons removed; commands remain
+(`fit <n>`, `bundle`, and `check` is now a command too, via
+`CommandBar → docCommand('check')` → `DocModule.toggleCheck`).
+
+## Present mode: real slideshow
+
+Present used to be "preview pane, fullscreen". Now: toolbar and the
+Page/PDF/Edit pill hide under `.presenting`, and the compiled page PNGs
+render as a one-slide-at-a-time overlay (`.doc-slides`) on a dark
+backdrop — arrows/Space/PageUp-Down/click (left third = back) navigate,
+Home/End jump, Esc exits via fullscreenchange; next slide preloads; a
+mid-talk recompile keeps the current slide.
+
+## Contents panel (☰) for docs
+
+The element tree's slot in doc mode: heading outline, 230 px, same title
+style. Entries carry hierarchical item numbers (deck = slide numbers,
+doc = 1/1.1/2…), md line number in the tooltip; click jumps the caret
+and the existing cursor→preview sync scrolls the page along. Re-renders
+on edit, on open (`enter`), and on disk reload — programmatic
+`editor.value` writes don't fire onEdit, so both call sites are explicit.
+
+## Session remembers the refs library
+
+`session.json` gains `library` (+ `tableShown`) so the refs table and its
+library follow you across machines; clipper notify says which bib it
+wrote. Omitted keys keep old session shapes byte-identical.
+
+Outcome: deck (29 slides) exports styled PDF + PPTX; talk mode and the
+numbered TOC got a real test at the journal club. Repo hygiene: `.tmp/`
+(probe files, deck copy) is gitignored.
