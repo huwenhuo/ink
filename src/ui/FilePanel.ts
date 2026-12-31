@@ -7,7 +7,7 @@
  * companion.
  */
 
-import { apiExists, apiInkwell, apiMkdir, apiRemove, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
+import { apiExists, apiInkwell, apiMkdir, apiMove, apiRemove, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
 import { SVG_TEMPLATE, styleTemplate } from '../core/doc/templates';
 import { makeSplitter } from './splitter';
 
@@ -236,6 +236,51 @@ export class FilePanel {
     this.render();
   }
 
+  /**
+   * Move/rename: `to` is the full destination path. Relative references
+   * inside a moved .md/.style (`![](fig.svg)`, `bibliography: …`) are
+   * written against the OLD folder, so the confirm says so — same caveat
+   * as `mv` in a shell.
+   */
+  private async moveEntry(from: string, to: string): Promise<void> {
+    const name = from.slice(from.lastIndexOf('/') + 1);
+    if (to === from) return;
+    const warn = /\.(md|markdown|style)$/i.test(name)
+      ? '\nRelative links inside it (figures, bibliography) may need fixing.'
+      : '';
+    if (!confirm(`Move ${name} to\n  ${to}?${warn}`)) return;
+    try {
+      await apiMove(from, to);
+    } catch (err) {
+      alert(`move failed: ${String(err)}`);
+      return;
+    }
+    if (this.active === from) this.active = to; // the ★ follows the file
+    const oldParent = from.slice(0, from.lastIndexOf('/')) || '/';
+    const newParent = to.slice(0, to.lastIndexOf('/')) || '/';
+    this.cache.delete(oldParent);
+    this.cache.delete(newParent);
+    await this.ensure(oldParent);
+    if (this.expanded.has(newParent)) await this.ensure(newParent);
+    this.render();
+  }
+
+  /** ✂ menu item: destination folder, name kept. */
+  private async moveDialog(path: string, label: string): Promise<void> {
+    const asked = prompt(`Move ${label} into folder:`, this.base);
+    if (!asked || !asked.trim()) return;
+    const folder = asked.trim().replace(/\/+$/, '');
+    void this.moveEntry(path, `${folder}/${label}`);
+  }
+
+  /** ✏ menu item: new name in the same folder. */
+  private async renameDialog(path: string, label: string): Promise<void> {
+    const asked = prompt(`Rename ${label}:`, label);
+    if (!asked || !asked.trim() || asked.trim() === label) return;
+    const parent = path.slice(0, path.lastIndexOf('/')) || '';
+    void this.moveEntry(path, `${parent}/${asked.trim()}`);
+  }
+
   // right-click menu: make any folder the tree root (no more whole-tree view)
   private menu: HTMLDivElement | null = null;
 
@@ -259,6 +304,8 @@ export class FilePanel {
     };
     if (dir !== this.base) item(`⌂ root here — ${label}`, () => void this.setBase(dir));
     if (isDir) item('🗀 new folder inside', () => void this.makeFolder(dir));
+    item('✂ move to folder…', () => void this.moveDialog(dir, label));
+    item('✏ rename…', () => void this.renameDialog(dir, label));
     item(`🗑 delete ${label}`, () => void this.removeEntry(dir, isDir));
     item('copy path', () => void navigator.clipboard?.writeText(dir).catch(() => {}));
     menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
@@ -325,6 +372,20 @@ export class FilePanel {
         e.preventDefault();
         this.showMenu(e.clientX, e.clientY, full, d, true);
       });
+      // drop target: a dragged file row lands here (move = reversible, no confirm)
+      row.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        row.classList.add('fp-drop');
+      });
+      row.addEventListener('dragleave', () => row.classList.remove('fp-drop'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        row.classList.remove('fp-drop');
+        const src = e.dataTransfer?.getData('text/plain');
+        if (!src || src === full || src.startsWith(`${full}/`)) return;
+        const srcName = src.slice(src.lastIndexOf('/') + 1);
+        void this.moveEntry(src, `${full}/${srcName}`);
+      });
       into.append(row);
       if (open) this.renderDir(into, full, depth + 1);
     }
@@ -347,6 +408,11 @@ export class FilePanel {
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         this.showMenu(e.clientX, e.clientY, full, f.name);
+      });
+      row.draggable = true;
+      row.addEventListener('dragstart', (e) => {
+        e.dataTransfer?.setData('text/plain', full);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
       });
       into.append(row);
     }

@@ -684,6 +684,7 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .fp-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fp-star { flex: none; padding-left: 6px; color: #e8c15a; }
 .fp-row:hover { background: #31363d; }
+.fp-row.fp-drop { outline: 1px dashed #7aa2d8; outline-offset: -2px; background: #2c3a4c; }
 .fp-row.dir { color: #e6e8ec; }
 .fp-row.active { background: #3a4655; color: #fff; }
 .fp-err { color: #e07b7b; padding: 2px 8px; font-size: 11px; }

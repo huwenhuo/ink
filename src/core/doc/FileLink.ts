@@ -140,6 +140,15 @@ export async function apiRemove(path: string): Promise<void> {
   if (!r.ok) throw new Error((await r.text()).slice(0, 200));
 }
 
+/** Move/rename a server-side file or folder (`to` = full destination path). */
+export async function apiMove(path: string, to: string): Promise<void> {
+  const r = await fetch(
+    `${apiUrl('mv')}?path=${encodeURIComponent(path)}&to=${encodeURIComponent(to)}`,
+    { method: 'POST' },
+  );
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+}
+
 /**
  * Relative path from a directory to a file, for frontmatter references
  * (`bibliography: ../../refs/library.bib`). Pure; both sides absolute.

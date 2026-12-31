@@ -25,7 +25,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, dirname, join, resolve, sep } from 'node:path';
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { allowedRoots, inkwellDir } from './ink-paths';
@@ -402,6 +402,29 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
         return;
       }
       await rm(path, { recursive: true });
+      res.end('ok');
+    } else if (url.pathname === '/ink-api/mv' && req.method === 'POST') {
+      // `to` is the full destination path (folder + name — rename is a move
+      // to the same folder with a new name). Never overwrites, never moves
+      // a root, and both ends must be inside the roots.
+      const to = resolve(url.searchParams.get('to') ?? '');
+      if (!to || !isAllowed(to)) {
+        res.statusCode = 403;
+        res.end('forbidden: destination outside allowed roots');
+        return;
+      }
+      if (allowedRoots().some((r) => resolve(path) === r)) {
+        res.statusCode = 400;
+        res.end('refusing to move a root folder');
+        return;
+      }
+      if (await stat(to).then(() => true, () => false)) {
+        res.statusCode = 409;
+        res.end(`destination exists: ${to}`);
+        return;
+      }
+      await mkdir(dirname(to), { recursive: true });
+      await rename(path, to);
       res.end('ok');
     } else {
       res.statusCode = 404;
