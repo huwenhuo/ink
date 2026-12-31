@@ -13,6 +13,9 @@ npm run dev -- --host                          # dev server; add INK_FILE_ROOTS=
 INK_FILE_ROOTS=/nfs/roberts/project/pi_das75/wh523 npm run dev
 npm test                                       # vitest, node env; jsdom via per-file docblock
 npx tsc --noEmit && npm run build              # typecheck + production build
+# while the OOD proxy server runs, builds MUST carry its base or the built
+# index.html emits root-/ URLs that 404 through the proxy (icons, JS, CSS):
+# INK_BASE=/node/<host>/<port> npm run build   (start.sh exports the same var)
 node scripts/gen_stress.mjs                    # regenerate 20k-element fixture
 ```
 

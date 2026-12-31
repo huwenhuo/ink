@@ -181,6 +181,7 @@ export class DocModule {
   private placeBox: HTMLDivElement;
   private tocBox: HTMLDivElement;
   private tocList: HTMLDivElement;
+  private tocSplit: HTMLDivElement;
   /** folded TOC subtrees, keyed by section number (1, 2.1, …) */
   private tocFolded = new Set<string>();
   private stylePane: StylePane;
@@ -389,7 +390,13 @@ export class DocModule {
     );
 
     const split = document.createElement('div');
-    this.root.append(this.tocBox, src, split, prev);
+    // drag the Contents panel's right edge to any width (persisted)
+    this.tocSplit = document.createElement('div');
+    this.tocSplit.className = 'toc-split';
+    this.tocSplit.hidden = true;
+    const tocSplit = this.tocSplit;
+    makeSplitter({ handle: tocSplit, target: this.tocBox, prop: 'flexBasis', min: 160, storageKey: 'ink.doc.tocW' });
+    this.root.append(this.tocBox, tocSplit, src, split, prev);
     makeSplitter({ handle: split, target: src, prop: 'flexBasis', min: 260, storageKey: 'ink.doc.srcW' });
     this.prevEl = prev;
     this.splitEl = split;
@@ -555,6 +562,11 @@ export class DocModule {
       this.errBox.hidden = true;
       this.pendingBox.textContent = `Rendering ${name}…`;
       this.pendingBox.hidden = false;
+      // slides + the native PDF viewer are a bad match: every jump (TOC,
+      // cursor sync) reloads the whole PDF, and landscape pages render
+      // tiny. The Page surface scrolls smoothly and is what Present uses
+      // anyway — open slides there WITHOUT touching the stored preference
+      if (frontmatterField(text, 'style') === 'slides' && this.view === 'pdf') this.view = 'pages';
       this.applyView();
     } else if (!this.dirty) {
       this.editor.value = text;
@@ -926,10 +938,40 @@ time (relative to this doc; never edited on disk).
     if (!this.checkBox.hidden) void this.renderCheck();
   }
 
-  /** ☰ — heading outline in the element-tree slot; click jumps the caret,
-   *  and the existing cursor→preview sync scrolls the page along. */
+  /** Scroll whichever preview surface is showing to the block at this md
+   *  offset. Explicit (not via syncPreviewToCursor) because that sync only
+   *  fires when the block UNDER THE CURSOR changes — clicking a TOC row in
+   *  the same region, or the page-granular PDF view, felt dead. */
+  private revealInPreview(off: number): void {
+    if (!this.htmlEdit.element.hidden) {
+      const i = this.htmlEdit.blockIndexAt(off);
+      if (i >= 0) {
+        this.lastSyncedPara = i;
+        this.htmlEdit.scrollToBlock(i);
+      }
+      return;
+    }
+    if (!this.iframe.hidden) {
+      const i = this.pageView.paraIndexAt(off);
+      const page = i >= 0 ? this.pageByBlock?.get(i) : undefined;
+      if (page && this.pdfSrc) {
+        this.lastSyncedPdfPage = page;
+        this.iframe.src = `${this.pdfSrc}#page=${page}&zoom=page-width`;
+      }
+      return;
+    }
+    const i = this.pageView.paraIndexAt(off);
+    if (i >= 0) {
+      this.lastSyncedPara = i;
+      this.pageView.scrollToPara(i);
+    }
+  }
+
+  /** ☰ — heading outline in the element-tree slot; click jumps the caret
+   *  AND scrolls the preview (revealInPreview). */
   toggleToc(): void {
     this.tocBox.hidden = !this.tocBox.hidden;
+    this.tocSplit.hidden = this.tocBox.hidden;
     if (!this.tocBox.hidden) this.renderToc();
   }
 
@@ -980,7 +1022,10 @@ time (relative to this doc; never edited on disk).
       b.title = `${it.text} — line ${it.ln}`;
       b.style.paddingLeft = `${8 + (it.lvl - 1) * 12}px`;
       if (it.lvl === 1) b.classList.add('toc-h1');
-      b.addEventListener('click', () => this.editor.selectRange(it.off, it.off + it.len));
+      b.addEventListener('click', () => {
+        this.editor.selectRange(it.off, it.off + it.len);
+        this.revealInPreview(it.off);
+      });
       this.tocList.append(b);
       if (folded) hideBelow = it.lvl;
     });
@@ -1605,7 +1650,7 @@ time (relative to this doc; never edited on disk).
       const page = i >= 0 ? this.pageByBlock?.get(i) : undefined;
       if (page && page !== this.lastSyncedPdfPage) {
         this.lastSyncedPdfPage = page;
-        this.iframe.src = `${this.pdfSrc}#page=${page}`;
+        this.iframe.src = `${this.pdfSrc}#page=${page}&zoom=page-width`;
       }
       return;
     }

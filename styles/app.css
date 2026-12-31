@@ -398,8 +398,9 @@ input[type="range"].ctl { width: 90px; padding: 0; }
    title style as #tree-panel so the stage's left edge reads the same */
 .doc-toc {
   flex: 0 0 230px; min-width: 160px; overflow-y: auto; user-select: none;
-  background: var(--chrome-bg); border-right: 1px solid var(--chrome-border);
+  background: var(--chrome-bg);
 }
+.doc-editor.presenting .toc-split { display: none; }
 .doc-toc[hidden] { display: none; }
 .doc-toc button {
   display: block; width: 100%; text-align: left;
