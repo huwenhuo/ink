@@ -128,6 +128,12 @@ export async function apiWriteFile(path: string, text: string): Promise<void> {
   if (!r.ok) throw new Error((await r.text()).slice(0, 200));
 }
 
+/** Create a server-side folder (recursive; an existing one is fine). */
+export async function apiMkdir(path: string): Promise<void> {
+  const r = await fetch(`${apiUrl('mkdir')}?path=${encodeURIComponent(path)}`, { method: 'POST' });
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+}
+
 /**
  * Relative path from a directory to a file, for frontmatter references
  * (`bibliography: ../../refs/library.bib`). Pure; both sides absolute.

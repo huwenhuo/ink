@@ -390,6 +390,10 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, body);
       res.end('ok');
+    } else if (url.pathname === '/ink-api/mkdir' && req.method === 'POST') {
+      // recursive, so `2027/study` works; an existing folder is not an error
+      await mkdir(path, { recursive: true });
+      res.end('ok');
     } else {
       res.statusCode = 404;
       res.end('not found');

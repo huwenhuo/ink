@@ -7,7 +7,7 @@
  * companion.
  */
 
-import { apiExists, apiInkwell, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
+import { apiExists, apiInkwell, apiMkdir, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
 import { SVG_TEMPLATE, styleTemplate } from '../core/doc/templates';
 import { makeSplitter } from './splitter';
 
@@ -63,6 +63,7 @@ export class FilePanel {
         this.render();
       }),
       mkBtn('＋', 'new file here — .md also gets its .style companion', () => void this.newFile()),
+      mkBtn('🗀', 'new folder here', () => void this.newFolder()),
       mkBtn('⌂', 'root at the open file’s folder', () => this.rootAtActive()),
     );
     this.treeEl = document.createElement('div');
@@ -168,6 +169,36 @@ export class FilePanel {
     this.onPick(path);
   }
 
+  /**
+   * 🗀 button: make a folder inside the shown folder. Nested names work
+   * (`2027/study` — the API creates parents recursively), and an existing
+   * folder is not an error, so this doubles as "refresh after mkdir in a
+   * terminal".
+   */
+  private async newFolder(): Promise<void> {
+    await this.makeFolder(this.base);
+  }
+
+  private async makeFolder(dir: string): Promise<void> {
+    if (!dir) return;
+    const asked = prompt(`New folder in ${dir}:`, 'new-folder');
+    if (!asked || !asked.trim()) return;
+    const path = `${dir}/${asked.trim().replace(/^\/+|\/+$/g, '')}`;
+    try {
+      await apiMkdir(path);
+    } catch (err) {
+      alert(`create failed: ${String(err)}`);
+      return;
+    }
+    // re-read the parent so the row appears, and open the new folder
+    this.cache.delete(dir);
+    await this.ensure(dir);
+    this.expanded.add(path);
+    this.cache.delete(path);
+    void this.ensure(path).then(() => this.render());
+    this.render();
+  }
+
   // right-click menu: make any folder the tree root (no more whole-tree view)
   private menu: HTMLDivElement | null = null;
 
@@ -176,7 +207,7 @@ export class FilePanel {
     this.menu = null;
   }
 
-  private showMenu(x: number, y: number, dir: string, label: string): void {
+  private showMenu(x: number, y: number, dir: string, label: string, isDir = false): void {
     this.closeMenu();
     const menu = document.createElement('div');
     menu.className = 'fp-menu';
@@ -190,6 +221,7 @@ export class FilePanel {
       menu.append(b);
     };
     if (dir !== this.base) item(`⌂ root here — ${label}`, () => void this.setBase(dir));
+    if (isDir) item('🗀 new folder inside', () => void this.makeFolder(dir));
     item('copy path', () => void navigator.clipboard?.writeText(dir).catch(() => {}));
     menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
     menu.style.top = `${Math.min(y, window.innerHeight - 80)}px`;
@@ -253,7 +285,7 @@ export class FilePanel {
       row.addEventListener('dblclick', () => void this.setBase(full));
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        this.showMenu(e.clientX, e.clientY, full, d);
+        this.showMenu(e.clientX, e.clientY, full, d, true);
       });
       into.append(row);
       if (open) this.renderDir(into, full, depth + 1);
