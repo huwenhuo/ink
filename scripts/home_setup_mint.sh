@@ -100,7 +100,7 @@ WorkingDirectory=$INK_DIR
 Environment=INK_ROOTS_ONLY=$INK_CONTENT
 Environment=INK_INKWELL=$INK_CONTENT
 Environment=INK_PANDOC=/usr/bin/pandoc
-Environment=INK_TYPST=$HOME/tools/typst/typst
+Environment=INK_TYPST=$HOME/tools/typst
 Environment=INK_PY=$HOME/ink-venv/bin/python
 ExecStart=/usr/bin/npm run dev -- --host --port $INK_PORT
 Restart=on-failure
