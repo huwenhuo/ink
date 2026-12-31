@@ -97,7 +97,8 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=$INK_DIR
-Environment=INK_FILE_ROOTS=$INK_CONTENT
+Environment=INK_ROOTS_ONLY=$INK_CONTENT
+Environment=INK_INKWELL=$INK_CONTENT
 Environment=INK_PANDOC=/usr/bin/pandoc
 Environment=INK_TYPST=$HOME/tools/typst/typst
 Environment=INK_PY=$HOME/ink-venv/bin/python
