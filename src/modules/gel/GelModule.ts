@@ -124,7 +124,6 @@ export class GelModule {
       panelBtn,
       this.statusEl,
     );
-    this.applyTableOff(panelBtn);
 
     const canvas = (this.canvasEl = document.createElement('div'));
     canvas.className = 'gel-canvas';
@@ -173,6 +172,9 @@ export class GelModule {
 
     this.root.append(bar, main);
     deps.host.append(this.root);
+    // after the assembly: applyTableOff touches splitEl/table, which the
+    // constructor fills in above (calling it early killed the whole app boot)
+    this.applyTableOff(panelBtn);
   }
 
   // ---------------------------------------------------------------- lifecycle
