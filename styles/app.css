@@ -685,6 +685,8 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .fp-star { flex: none; padding-left: 6px; color: #e8c15a; }
 .fp-row:hover { background: #31363d; }
 .fp-row.fp-drop { outline: 1px dashed #7aa2d8; outline-offset: -2px; background: #2c3a4c; }
+/* the folder picked for ＋/🗀/✂ — a stripe, so it stays readable */
+.fp-row.dir.fp-focus { background: #2a313b; box-shadow: inset 2px 0 0 #7aa2d8; }
 .fp-row.dir { color: #e6e8ec; }
 .fp-row.active { background: #3a4655; color: #fff; }
 .fp-err { color: #e07b7b; padding: 2px 8px; font-size: 11px; }

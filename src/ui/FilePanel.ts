@@ -36,6 +36,8 @@ export class FilePanel {
   private expanded = new Set<string>();
   private cache = new Map<string, DirListing | Error>();
   private active = '';
+  /** the folder clicked in the tree — what ＋/🗀/✂ work on; '' = the top one */
+  private focus = '';
 
   constructor(private onPick: (path: string) => void) {
     this.root = document.getElementById('file-panel') as HTMLElement;
@@ -67,8 +69,8 @@ export class FilePanel {
         this.cache.clear();
         this.render();
       }),
-      mkBtn('＋', 'new file here — .md also gets its .style companion', () => void this.newFile()),
-      mkBtn('🗀', 'new folder here', () => void this.newFolder()),
+      mkBtn('＋', 'new file in the picked folder (click one in the tree; default: the top one) — .md also gets its .style companion', () => void this.newFile()),
+      mkBtn('🗀', 'new folder in the picked folder (default: the top one)', () => void this.newFolder()),
       mkBtn('⌂', 'root at the open file’s folder', () => this.rootAtActive()),
     );
     head.append(pathRow, btnRow);
@@ -120,8 +122,14 @@ export class FilePanel {
     }
     this.selectEl.value = dir;
     this.expanded = new Set([dir]);
+    this.focus = ''; // a new top folder invalidates the picked one
     await this.ensure(dir);
     this.render();
+  }
+
+  /** Where the tools act: the picked folder, else the shown (top) folder. */
+  private targetDir(): string {
+    return this.focus || this.base;
   }
 
   setActive(path: string): void {
@@ -142,12 +150,13 @@ export class FilePanel {
    * existing name just stops the flow.
    */
   private async newFile(): Promise<void> {
-    if (!this.base) return;
-    const asked = prompt(`New file in ${this.base} — name.md / .svg / .style / .bib:`, 'untitled.md');
+    const base = this.targetDir();
+    if (!base) return;
+    const asked = prompt(`New file in ${base} — name.md / .svg / .style / .bib:`, 'untitled.md');
     if (!asked || !asked.trim()) return;
     const askedTrim = asked.trim();
     const name = NAME_RE.test(askedTrim) ? askedTrim : `${askedTrim}.md`;
-    const path = `${this.base}/${name}`;
+    const path = `${base}/${name}`;
     const stem = name.replace(/\.[^.]+$/, '');
     if (await apiExists(path)) {
       alert(`${name} already exists — pick another name.`);
@@ -155,9 +164,9 @@ export class FilePanel {
     }
     try {
       if (/\.(md|markdown)$/i.test(name)) {
-        const stylePath = `${this.base}/${stem}.style`;
+        const stylePath = `${base}/${stem}.style`;
         if (!(await apiExists(stylePath))) await apiWriteFile(stylePath, styleTemplate(stem));
-        await apiWriteFile(path, await mdTemplate(stem, `${stem}.style`, this.base));
+        await apiWriteFile(path, await mdTemplate(stem, `${stem}.style`, base));
       } else if (/\.svg$/i.test(name)) {
         await apiWriteFile(path, SVG_TEMPLATE);
       } else if (/\.style$/i.test(name)) {
@@ -169,8 +178,8 @@ export class FilePanel {
       alert(`create failed: ${String(err)}`);
       return;
     }
-    this.cache.delete(this.base);
-    await this.ensure(this.base);
+    this.cache.delete(base);
+    await this.ensure(base);
     this.render();
     this.onPick(path);
   }
@@ -182,7 +191,7 @@ export class FilePanel {
    * terminal".
    */
   private async newFolder(): Promise<void> {
-    await this.makeFolder(this.base);
+    await this.makeFolder(this.targetDir());
   }
 
   private async makeFolder(dir: string): Promise<void> {
@@ -199,6 +208,7 @@ export class FilePanel {
     // re-read the parent so the row appears, and open the new folder
     this.cache.delete(dir);
     await this.ensure(dir);
+    this.expanded.add(dir);
     this.expanded.add(path);
     this.cache.delete(path);
     void this.ensure(path).then(() => this.render());
@@ -267,7 +277,7 @@ export class FilePanel {
 
   /** ✂ menu item: destination folder, name kept. */
   private async moveDialog(path: string, label: string): Promise<void> {
-    const asked = prompt(`Move ${label} into folder:`, this.base);
+    const asked = prompt(`Move ${label} into folder:`, this.targetDir());
     if (!asked || !asked.trim()) return;
     const folder = asked.trim().replace(/\/+$/, '');
     void this.moveEntry(path, `${folder}/${label}`);
@@ -364,9 +374,13 @@ export class FilePanel {
     for (const d of listing.dirs) {
       const full = `${listing.path}/${d}`;
       const open = this.expanded.has(full);
-      const row = this.row('fp-row dir', depth, `${open ? '▾' : '▸'} ${d}`);
-      row.title = 'click: open/close · double-click: enter (make root) · right-click: menu';
-      row.addEventListener('click', () => this.toggleDir(full));
+      const focused = full === this.focus;
+      const row = this.row(`fp-row dir${focused ? ' fp-focus' : ''}`, depth, `${open ? '▾' : '▸'} ${d}`);
+      row.title = 'click: open/close + pick for ＋/🗀 · double-click: enter (make root) · right-click: menu';
+      row.addEventListener('click', () => {
+        this.focus = focused ? '' : full; // click again to un-pick
+        this.toggleDir(full);
+      });
       row.addEventListener('dblclick', () => void this.setBase(full));
       row.addEventListener('contextmenu', (e) => {
         e.preventDefault();
