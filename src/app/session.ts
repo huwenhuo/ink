@@ -88,7 +88,9 @@ export function parseSession(raw: string | null, legacy: string | null): Session
 export function restorePlan(s: Session): {
   tabs: string[];
   figure: string | null;
-  text: string | null;
+  /** every `.style`/`.bib` in the set, in open order — the strip holds one
+   *  tab each (the pane shows only the active one) */
+  texts: string[];
   library: string | null;
   /** the table (not a text tab of the same file) was on screen */
   libraryShown: boolean;
@@ -101,7 +103,7 @@ export function restorePlan(s: Session): {
   return {
     tabs: s.open.filter((p) => isDoc(p) && p !== active),
     figure: [...s.open].reverse().find((p) => isFigure(p) && p !== active) ?? null,
-    text: [...s.open].reverse().find((p) => isText(p) && p !== active) ?? null,
+    texts: s.open.filter((p) => isText(p) && p !== active),
     library,
     libraryShown: !!library && s.tableShown === true && active === library,
     active,

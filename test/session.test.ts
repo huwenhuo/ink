@@ -95,24 +95,24 @@ describe('restorePlan', () => {
     });
     expect(plan.tabs).toEqual(['/a/x.md']); // the active doc is opened, not tabbed
     expect(plan.figure).toBe('/a/f.svg');
-    expect(plan.text).toBe('/r/library.bib'); // open again, but behind the screen
+    expect(plan.texts).toEqual(['/r/library.bib']); // open again, but behind the screen
     expect(plan.active).toBe('/a/y.md');
   });
 
-  it('keeps a .style that was not on screen, last one first', () => {
-    // the user's case: figure + doc + sheet, refresh, and the sheet was gone
+  it('keeps every .style that was not on screen, in open order', () => {
+    // the user's case: figure + doc + sheets, refresh, all sheets come back
     const plan = restorePlan({
       open: ['/a/f.svg', '/a/il4.md', '/a/il4.style', '/a/other.style'],
       active: '/a/f.svg',
     });
     expect(plan.figure).toBeNull(); // it is the active file
-    expect(plan.text).toBe('/a/other.style'); // one pane, so the last one wins
+    expect(plan.texts).toEqual(['/a/il4.style', '/a/other.style']); // one tab each
     expect(plan.active).toBe('/a/f.svg');
   });
 
   it('leaves the text file to `active` when it is what was on screen', () => {
     const plan = restorePlan({ open: ['/a/f.svg', '/a/il4.style'], active: '/a/il4.style' });
-    expect(plan.text).toBeNull(); // opened once, shown
+    expect(plan.texts).toEqual([]); // opened once, shown
     expect(plan.active).toBe('/a/il4.style');
   });
 
@@ -132,7 +132,7 @@ describe('restorePlan', () => {
     });
     expect(bg.library).toBe('/r/lib.bib');
     expect(bg.libraryShown).toBe(false);
-    expect(bg.text).toBe('/r/lib.bib'); // the tab strip still gets the file
+    expect(bg.texts).toEqual(['/r/lib.bib']); // the tab strip still gets the file
     // table on screen: App must restore refs mode, not the raw text
     const shown = restorePlan({
       open: ['/r/lib.bib'],

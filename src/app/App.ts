@@ -91,13 +91,18 @@ export class App {
   private docName: HTMLElement;
   /** the figure's tab in the unified strip (App-owned; doc tabs are DocModule's). */
   private svgTabHost: HTMLElement;
-  /** The strip's third host: a `.style`/`.bib` shown as a plain text file. */
+  /** The strip's third host: `.style`/`.bib` files shown as plain text. */
   private textTabHost: HTMLElement;
-  /** Its file — never `link`, which belongs to the figure and drives its
-   *  watcher and Save; borrowing it made the figure save onto the sheet. */
+  /** Open text files — a list, so two .bib sheets can sit side by side in
+   *  the strip. `styleView` is the live buffer of the SHOWN one only; the
+   *  others rest in these records (stashText writes the buffer back on
+   *  every switch, so `text`/`dirty` stay honest for hidden tabs). */
+  private textTabs: { key: string; name: string; link: FileLink | null; text: string; dirty: boolean }[] = [];
+  private textShown: string | null = null;
+  /** The SHOWN tab's file — never `link`, which belongs to the figure and
+   *  drives its watcher and Save; borrowing it made the figure save onto
+   *  the sheet. */
   private textLink: FileLink | null = null;
-  /** Its tab label (the figure's `docName` store is not ours to overwrite). */
-  private textName = '';
   /** unsaved figure edits (approximate: any edit sets it, save/open clears it). */
   private svgDirty = false;
   /** Standalone editor for .style files opened directly from the panel. */
@@ -199,6 +204,7 @@ export class App {
           // (saved best-effort — same auto-save as the Place panel)
           if (this.refs.active) this.refs.exit();
           if (!this.styleWrap.hidden) {
+            this.stashText();
             void this.styleView.save().catch(() => {});
             this.styleWrap.hidden = true;
           }
@@ -229,7 +235,7 @@ export class App {
         if (!r.ok) throw new Error(await r.text());
         this.setStatus(`Saved → ${this.textLink.path}`);
       },
-      onDirty: () => this.renderTextTab(), // the tab's unsaved dot
+      onDirty: () => this.renderTextTabs(), // the tab's unsaved dot
       status: (t) => this.setStatus(t),
       onMode: (m) => this.setVimMode(m),
       // the other view of a .bib: the manager's table
@@ -466,12 +472,15 @@ export class App {
     if (plan.figure) await this.openByPath(plan.figure);
     // the text file comes back as a tab, not as the screen — it is a pane that
     // sits over the others, and a reload should not end on it
-    if (plan.text) await this.openByPath(plan.text, false);
+    for (const p of plan.texts) await this.openTextQuiet(p);
     // the library last: opening a .bib as text steps out of refs mode, so a
     // table loaded before it would just be closed again. load it even when it
     // is the active file — if the text view of it was on screen instead of
     // the table, the table should still hold it after the reload
-    if (plan.library && !plan.libraryShown) await this.refs.openQuiet(plan.library);
+    if (plan.library && !plan.libraryShown) {
+      await this.refs.openQuiet(plan.library);
+      await this.openTextQuiet(plan.library);
+    }
     if (plan.libraryShown) this.openLibrary(plan.active);
     else await this.openByPath(plan.active);
   }
@@ -492,7 +501,8 @@ export class App {
    */
   private sessionState(): Session {
     const open = [...this.docs.openPaths];
-    for (const p of [this.svgPath, this.refs.path, this.textPath]) if (p) open.push(p);
+    const texts = this.textTabs.map((t) => (t.link instanceof ServerFileLink ? t.link.path : null));
+    for (const p of [this.svgPath, this.refs.path, ...texts]) if (p) open.push(p);
     const mode = this.computeMode();
     const active =
       mode === 'svg'
@@ -531,18 +541,11 @@ export class App {
     if (/\.(style|bib)$/i.test(name)) {
       if (this.docs.active) this.docs.exit();
       this.refs.exit();
-      this.textLink = link;
-      this.textName = name;
-      // opening a .bib tab makes it the clipper's target (last wins)
-      if (/\.bib$/i.test(name) && link instanceof ServerFileLink) apiActiveBib(link.path);
-      this.styleView.load(name, text);
-      // `show === false`: the file is open — its tab is in the strip — but the
-      // pane stays behind whatever else is on screen
-      if (show) {
-        this.styleView.show();
-        this.styleWrap.hidden = false;
-        this.hint.style.display = 'none';
-      } else {
+      const t = this.registerTextTab(name, text, link);
+      if (show) this.showTextTab(t);
+      else if (this.textShown === t.key) {
+        // re-opened hidden (session restore of the active file): yield the pane
+        this.styleView.load(name, t.text);
         this.styleView.hide();
       }
       this.applyMode();
@@ -607,7 +610,7 @@ export class App {
     const toolbar = document.getElementById('toolbar');
     if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
     this.renderSvgTab();
-    this.renderTextTab();
+    this.renderTextTabs();
   }
 
   /** The unified strip's figure tab: click switches back from doc mode,
@@ -648,61 +651,139 @@ export class App {
   }
 
   /**
-   * The strip's third tab: a `.style`/`.bib` open as a plain text file. It is a
-   * view over the other files rather than a document of its own, so the tab says
-   * *open* (it survives clicking to the figure, and a reload) while `.on` says
-   * this one is on screen — without it the strip claims nothing is open while a
-   * sheet fills the canvas, and loses the file entirely after a refresh.
+   * The strip's third host: `.style`/`.bib` files open as plain text, one tab
+   * each. They are views over the other files rather than documents of their
+   * own, so a tab says *open* (it survives clicking to the figure, and a
+   * reload) while `.on` says this one is on screen.
    */
-  private renderTextTab(): void {
+  private renderTextTabs(): void {
     const host = this.textTabHost;
     host.replaceChildren();
-    host.hidden = this.textName === '';
-    if (this.textName === '') return;
-    const path = this.textLink instanceof ServerFileLink ? this.textLink.path : null;
-    const el = document.createElement('div');
-    el.className = 'doc-tab' + (this.computeMode() === 'style' ? ' on' : '');
-    el.title = `${path ?? this.textName}\nclick to show the text file again`;
-    const nm = document.createElement('span');
-    nm.className = 'nm';
-    nm.textContent = this.textName;
-    el.append(nm);
-    if (this.styleView.unsaved) {
-      const dot = document.createElement('span');
-      dot.className = 'dot';
-      dot.textContent = '●';
-      el.append(dot);
+    host.hidden = this.textTabs.length === 0;
+    for (const t of this.textTabs) {
+      const shown = t.key === this.textShown && !this.styleWrap.hidden;
+      const dirty = t.key === this.textShown ? this.styleView.unsaved : t.dirty;
+      const path = t.link instanceof ServerFileLink ? t.link.path : null;
+      const el = document.createElement('div');
+      el.className = 'doc-tab' + (shown ? ' on' : '');
+      el.title = `${path ?? t.name}\nclick to show this text file`;
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = t.name;
+      el.append(nm);
+      if (dirty) {
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.textContent = '●';
+        el.append(dot);
+      }
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'x';
+      x.textContent = '✕';
+      x.title = 'close this text file — the others, the figure and documents stay open';
+      x.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeText(t.key);
+      });
+      el.append(x);
+      el.addEventListener('click', () => this.showText(t.key));
+      host.append(el);
     }
-    const x = document.createElement('button');
-    x.type = 'button';
-    x.className = 'x';
-    x.textContent = '✕';
-    x.title = 'close the text file — the figure and documents stay open';
-    x.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.closeText();
-    });
-    el.append(x);
-    el.addEventListener('click', () => this.showText());
-    host.append(el);
   }
 
-  /** Text tab click: bring the pane back over the canvas. */
-  private showText(): void {
-    this.styleWrap.hidden = false;
+  /** Add/refresh a text tab WITHOUT touching the view — the refs table and
+   *  a .bib text tab are two views of one file, and opening the table must
+   *  not steal the screen from whatever is on it. */
+  private registerTextTab(name: string, text: string, link: FileLink | null): {
+    key: string; name: string; link: FileLink | null; text: string; dirty: boolean;
+  } {
+    const key = link instanceof ServerFileLink ? link.path : `mem:${name}`;
+    let t = this.textTabs.find((d) => d.key === key);
+    if (!t) {
+      t = { key, name, link, text, dirty: false };
+      this.textTabs.push(t);
+    } else {
+      t.name = name;
+      t.link = link;
+      // a hidden tab refreshes from disk only when its record is clean;
+      // the shown tab refreshes only when the pane holds no edits
+      const clean = this.textShown === key ? !this.styleView.unsaved : !t.dirty;
+      if (clean) t.text = text;
+    }
+    // opening a .bib tab makes it the clipper's target (last wins)
+    if (/\.bib$/i.test(name) && link instanceof ServerFileLink) apiActiveBib(link.path);
+    this.renderTextTabs();
+    return t;
+  }
+
+  /** Read a file just to give it a tab (no view change); silent if it is gone. */
+  private async openTextQuiet(path: string): Promise<void> {
+    try {
+      const link = new ServerFileLink(path);
+      this.registerTextTab(basename(path), await link.read(), link);
+    } catch {
+      /* file vanished — no tab for it */
+    }
+  }
+
+  /** Write the live pane buffer back into its tab record (the pane is a
+   *  single editor; the records are what hidden tabs rest in). */
+  private stashText(): void {
+    if (this.textShown === null) return;
+    const t = this.textTabs.find((d) => d.key === this.textShown);
+    if (t) {
+      t.text = this.styleView.current;
+      t.dirty = this.styleView.unsaved;
+    }
+  }
+
+  /** Make one tab the shown one: stash the old buffer, load this one. */
+  private showTextTab(t: { key: string; name: string; link: FileLink | null; text: string }): void {
+    if (this.textShown !== t.key) this.stashText();
+    this.textShown = t.key;
+    this.textLink = t.link;
+    this.styleView.load(t.name, t.text);
     this.styleView.show();
+    this.styleWrap.hidden = false;
+    this.hint.style.display = 'none';
+  }
+
+  /** Text tab click: bring that file's pane over the canvas. */
+  private showText(key?: string): void {
+    const t =
+      this.textTabs.find((d) => d.key === (key ?? this.textShown)) ??
+      this.textTabs[this.textTabs.length - 1];
+    if (!t) return;
+    if (t.key !== this.textShown) this.showTextTab(t);
+    else {
+      this.styleView.show();
+      this.styleWrap.hidden = false;
+      this.hint.style.display = 'none';
+    }
+    if (t.link instanceof ServerFileLink && /\.bib$/i.test(t.name)) apiActiveBib(t.link.path);
     this.applyMode();
   }
 
-  /** Text tab ✕: put the file away and show what was behind it. */
-  private closeText(): void {
-    if (this.styleView.unsaved && !window.confirm('unsaved changes in the text file — close anyway?'))
-      return;
-    this.styleView.hide();
-    this.styleWrap.hidden = true;
-    this.textLink = null;
-    this.textName = '';
+  /** Text tab ✕: put that file away; show the neighbour if the pane was up. */
+  private closeText(key?: string): void {
+    this.stashText();
+    const idx = this.textTabs.findIndex((d) => d.key === (key ?? this.textShown));
+    if (idx < 0) return;
+    const t = this.textTabs[idx];
+    if (t.dirty && !window.confirm(`unsaved changes in ${t.name} — close anyway?`)) return;
+    this.textTabs.splice(idx, 1);
+    const wasVisible = !this.styleWrap.hidden;
+    if (this.textShown === t.key) {
+      this.textShown = null;
+      this.textLink = null;
+      this.styleView.hide();
+      this.styleWrap.hidden = true;
+      const next = wasVisible ? this.textTabs[Math.min(idx, this.textTabs.length - 1)] : undefined;
+      if (next) this.showTextTab(next);
+    }
     this.applyMode();
+    this.writeSession();
   }
 
   /** svg tab click: leave doc/refs mode back to the figure (others stay open). */
@@ -759,6 +840,9 @@ export class App {
   private openLibrary(path: string): void {
     this.styleWrap.hidden = true;
     void this.refs.openPicked(path);
+    // the table and the raw text are two views of one file: the strip shows
+    // the file either way, so the text tab comes along without stealing focus
+    void this.openTextQuiet(path);
     this.writeSession(); // the library belongs to the session, not just the view
   }
 
@@ -776,7 +860,8 @@ export class App {
    *  session entry rewritten so none of it comes back next time. */
   closeFile(): void {
     const name = this.docName.textContent || this.link?.label || '';
-    if ((this.docs.unsaved || this.refs.unsaved || this.styleView.unsaved) &&
+    if ((this.docs.unsaved || this.refs.unsaved || this.styleView.unsaved ||
+          this.textTabs.some((t) => t.dirty)) &&
         !window.confirm(`${name ? `${name}: ` : ''}unsaved changes — close anyway?`)) return;
     this.nodes.exit();
     this.docs.exit();
@@ -784,8 +869,9 @@ export class App {
     this.refs.exit();
     this.styleWrap.hidden = true;
     this.styleView.clear();
+    this.textTabs = [];
+    this.textShown = null;
     this.textLink = null;
-    this.textName = '';
     this.setLink(null); // stops the FileWatcher
     this.doc.clear();
     this.stage.setDocument(null);

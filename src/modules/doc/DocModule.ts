@@ -181,6 +181,8 @@ export class DocModule {
   private placeBox: HTMLDivElement;
   private tocBox: HTMLDivElement;
   private tocList: HTMLDivElement;
+  /** folded TOC subtrees, keyed by section number (1, 2.1, …) */
+  private tocFolded = new Set<string>();
   private stylePane: StylePane;
   private stylePath: string | null = null;
   private bibEntries: BibEntry[] = [];
@@ -935,35 +937,54 @@ time (relative to this doc; never edited on disk).
     this.tocList.textContent = '';
     let fence = false;
     let off = 0;
-    let n = 0;
     let ln = 0;
     // hierarchical counters: deck = slide numbers (# only), doc = 1, 1.2, …
     const ctr = [0, 0, 0, 0, 0, 0];
+    const items: { lvl: number; num: string; text: string; off: number; len: number; ln: number }[] = [];
     for (const line of this.editor.value.split('\n')) {
       ln++;
       if (/^(```|~~~)/.test(line.trim())) fence = !fence;
       const m = fence ? null : /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
       if (m) {
-        n++;
         const lvl = m[1].length;
         ctr[lvl - 1]++;
         ctr.fill(0, lvl);
-        const b = document.createElement('button');
-        b.type = 'button';
-        const num = document.createElement('span');
-        num.className = 'toc-ln';
-        num.textContent = ctr.slice(0, lvl).join('.');
-        b.append(num, document.createTextNode(m[2].replace(/[*_`]/g, '')));
-        b.title = `${m[2]} — line ${ln}`;
-        b.style.paddingLeft = `${8 + (m[1].length - 1) * 12}px`;
-        if (m[1].length === 1) b.classList.add('toc-h1');
-        const from = off;
-        b.addEventListener('click', () => this.editor.selectRange(from, from + line.length));
-        this.tocList.append(b);
+        items.push({ lvl, num: ctr.slice(0, lvl).join('.'), text: m[2].replace(/[*_`]/g, ''), off, len: line.length, ln });
       }
       off += line.length + 1;
     }
-    if (!n) {
+    // fold state keys on the number, so it survives typing; a fold hides the
+    // whole subtree until the next item of the same level
+    let hideBelow = 99;
+    items.forEach((it, i) => {
+      if (it.lvl > hideBelow) return;
+      hideBelow = 99;
+      const kids = i + 1 < items.length && items[i + 1].lvl > it.lvl;
+      const folded = this.tocFolded.has(it.num);
+      const b = document.createElement('button');
+      b.type = 'button';
+      const fold = document.createElement('span');
+      fold.className = 'toc-fold';
+      fold.textContent = kids ? (folded ? '▸' : '▾') : '';
+      if (kids)
+        fold.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (folded) this.tocFolded.delete(it.num);
+          else this.tocFolded.add(it.num);
+          this.renderToc();
+        });
+      const num = document.createElement('span');
+      num.className = 'toc-ln';
+      num.textContent = it.num;
+      b.append(fold, num, document.createTextNode(it.text));
+      b.title = `${it.text} — line ${it.ln}`;
+      b.style.paddingLeft = `${8 + (it.lvl - 1) * 12}px`;
+      if (it.lvl === 1) b.classList.add('toc-h1');
+      b.addEventListener('click', () => this.editor.selectRange(it.off, it.off + it.len));
+      this.tocList.append(b);
+      if (folded) hideBelow = it.lvl;
+    });
+    if (!items.length) {
       const e = document.createElement('div');
       e.className = 'panel-empty';
       e.textContent = 'no headings yet — start a line with #';

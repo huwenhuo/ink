@@ -1367,3 +1367,35 @@ wrote. Omitted keys keep old session shapes byte-identical.
 Outcome: deck (29 slides) exports styled PDF + PPTX; talk mode and the
 numbered TOC got a real test at the journal club. Repo hygiene: `.tmp/`
 (probe files, deck copy) is gitignored.
+
+# 2026-12-31 – Foldable TOC, multi-tab text files, brand mark
+
+## Contents panel folds
+
+Headings with children get a ▾/▸ twisty; clicking it hides the whole
+subtree (state keyed by section number, survives typing/recompile).
+Clicking the title still jumps. (Decks show no twisties — all level 1.)
+
+## The text view became a tab list
+
+`.style`/`.bib` files shared ONE slot in the strip: opening a second bib
+silently overwrote the first (user report: "il4.bib doesn't show
+correctly with tab"). Now App keeps `textTabs[]` — one tab per file,
+per-tab dirty dot and ✕ (confirm only for the dirty one), neighbour
+shown on close. `styleView` is the live buffer of the SHOWN tab;
+`stashText()` writes it back on every switch (text+dirty only — per-tab
+undo history is a known gap; unifying with DocModule's tab machinery is
+the clean endgame). `restorePlan.text` → `texts[]` so every sheet
+survives a reload (session tests updated). A .bib in the refs table also
+registers its text tab (`registerTextTab`/`openTextQuiet` — no view
+change, no refs.exit() side effect): table and raw text are two views of
+one file, the strip shows the file either way.
+
+## Misc
+
+Brand mark: favicon before the "Ink" wordmark in the top strip.
+`il4.bib` reformatted to the house layout (one field per line, aligned
+`=`, canonical order) by a scratch script; original kept as
+`.bak-20261230`. Deck renamed `journalclub-2027Jan04.md` (mv +
+session.json fixup; Ink has no rename feature yet — offered).
+272 tests pass; server moved to a1132u31n04 (job 39465977).

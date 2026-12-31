@@ -44,6 +44,7 @@ body {
 }
 
 .brand { font-weight: 700; letter-spacing: 0.04em; margin-right: 6px; color: #fff; }
+.brand-ico { width: 17px; height: 17px; vertical-align: -3px; margin-right: 6px; border-radius: 3px; }
 
 #toolbar button {
   font: inherit;
@@ -406,6 +407,11 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   padding: 4px 8px; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.doc-toc .toc-fold {
+  display: inline-block; width: 13px; margin-right: 2px;
+  text-align: center; color: #8a919c; cursor: pointer;
+}
+.doc-toc .toc-fold:hover { color: #fff; }
 .doc-toc .toc-ln {
   display: inline-block; min-width: 2.5em; margin-right: 8px; text-align: right;
   font: 10px ui-monospace, monospace; opacity: 0.45;
