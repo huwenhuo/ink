@@ -50,13 +50,32 @@ to *Open path…* and live reload, run it with
 `INK_FILE_ROOTS=/path/to/your/project` (the repo's own folder is always
 included). Dev mode with hot reload: `npm run dev -- --host`.
 
+## On your own laptop
+
+The cluster is where the data happens to be, not a requirement — Ink is
+just Node. On macOS:
+
+```bash
+brew install node pandoc typst python3
+pip3 install pymupdf python-pptx
+INK_FILE_ROOTS=~/Documents/myproject npm run dev   # http://localhost:5173
+```
+
+`INK_PANDOC` / `INK_TYPST` / `INK_PY` point at the tools when they're
+not on `PATH`; `start.sh` is only the cluster wrapper (build + OOD URL),
+`npm run dev` is the app everywhere. Match typst to the cluster's 0.15.x
+for byte-identical PDFs, and install `public/fonts/*.otf` into
+`~/Library/Fonts` so typst sees the same faces the browser does. Your
+documents are plain text: keep them in a git repo (or any folder sync)
+and the file watcher reloads when the other copy changes.
+
 ## Built with — and for — AI coding agents
 
 Ink is written *with* Claude Code, and its repo is deliberately easy for
 an agent (or a new human) to extend: `CLAUDE.md` states the architecture
 invariants ("the document `<svg>` is sacred", edits are transform
 prepends, core never imports modules), the risky math is pure and
-unit-tested (`npm test`, 107 tests), and one gate proves any change —
+unit-tested (`npm test`, 272 tests), and one gate proves any change —
 `npx tsc --noEmit && npm test && npm run build`. Every feature here
 started as a sentence in a chat. If you use agents, point them at the
 repo and go.
