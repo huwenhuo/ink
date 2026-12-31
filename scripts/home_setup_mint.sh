@@ -23,8 +23,13 @@ node -v
 # Mint's apt pandoc is 2.x; grab the latest official 3.x .deb.
 if ! pandoc -v 2>/dev/null | head -1 | grep -q ' 3\.'; then
   say "Installing pandoc 3.x"
+  # the deb asset is pandoc-<ver>-1-amd64.deb (no "linux" in the name)
   DEB=$(curl -s https://api.github.com/repos/jgm/pandoc/releases/latest \
-        | grep -o 'https://[^"]*linux-amd64\.deb' | head -1)
+        | grep -o 'https://[^"]*amd64\.deb' | head -1)
+  if [ -z "$DEB" ]; then
+    echo "GitHub API gave nothing (rate limit?) — pinned fallback:"
+    DEB="https://github.com/jgm/pandoc/releases/download/3.6.3/pandoc-3.6.3-1-amd64.deb"
+  fi
   curl -L -o /tmp/pandoc.deb "$DEB"
   sudo dpkg -i /tmp/pandoc.deb || { sudo apt -f install -y; sudo dpkg -i /tmp/pandoc.deb; }
 fi
