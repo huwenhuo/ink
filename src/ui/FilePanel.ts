@@ -407,6 +407,9 @@ export class FilePanel {
       const full = `${listing.path}/${f.name}`;
       const active = full === this.active;
       const row = this.row(`fp-row file${active ? ' active' : ''}`, depth, f.name);
+      // files hang two chars under their folder (folder rows carry the
+      // "▸ " twisty, so without this the names sit LEFT of the folder's)
+      row.style.paddingLeft = `${6 + depth * 12 + 14}px`;
       if (active) {
         // ★ marks the file currently open in the editor
         const star = document.createElement('span');
