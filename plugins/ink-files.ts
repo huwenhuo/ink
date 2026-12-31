@@ -38,6 +38,28 @@ function isAllowed(rawPath: string): boolean {
   return allowedRoots().some((r) => p === r || p.startsWith(r + sep));
 }
 
+/**
+ * One line per compile into `<inkwell>/ink-server.log`, so "why is the
+ * preview red?" is answerable by opening that file INK itself (or over
+ * scp) — no terminal, no journal, works on a headless family box.
+ * Bounded to ~200 KB; logging must never break a compile.
+ */
+async function logCompile(
+  doc: string,
+  to: string,
+  result: { ok: boolean; errors?: string; out?: string },
+): Promise<void> {
+  try {
+    const detail = result.ok ? result.out ?? '' : result.errors ?? '(no error text)';
+    const line = `${new Date().toISOString()}  ${result.ok ? 'ok   ' : 'FAIL '}  ${to}  ${doc}  ${detail.replace(/\s+/g, ' ').slice(0, 400)}\n`;
+    const file = join(inkwellDir(), 'ink-server.log');
+    const prev = await readFile(file, 'utf8').catch(() => '');
+    await writeFile(file, (prev.length > 200_000 ? prev.slice(-150_000) : prev) + line);
+  } catch {
+    // the log is a convenience, not a dependency
+  }
+}
+
 /** one browser-listed directory entry (symlinks resolved by stat) */
 type LsEntry = { name: string; dir: boolean; size: number; mtimeMs: number };
 
@@ -331,6 +353,7 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
         return;
       }
       const result = await compileDoc(path, md, to, final);
+      await logCompile(path, to, result);
       res.statusCode = result.ok ? 200 : 422;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result));
