@@ -1399,3 +1399,62 @@ Brand mark: favicon before the "Ink" wordmark in the top strip.
 `.bak-20261230`. Deck renamed `journalclub-2027Jan04.md` (mv +
 session.json fixup; Ink has no rename feature yet — offered).
 272 tests pass; server moved to a1132u31n04 (job 39465977).
+
+## Gel quantifier G2 — the confirm-GUI
+
+Built the Ink overlay on quantify.py (same-day G1 CLI): the script
+computes, the GUI confirms, the text file is the truth.
+
+- quantify.py: truth file is now JSON (`<stem>.regions.json`, stdlib
+  everywhere — no yaml); `--regions f.json` measures the given windows
+  (no detection), `--json` puts `{regions, rows}` on stdout for the
+  server, logs move to stderr. Detection numbers unchanged (gelB:
+  K23A 3064.2 / E69A 3080.0 / WT 2465.5 / ladder 322.1 + 1453.8).
+- `POST /ink-api/gel?path=<image>` (new `plugins/ink-gel.ts`, behind
+  the roots gate): `{}` rerun · `{regions}` save+measure ·
+  `{detect:{lanes,labels,crop,exclude}}` detect; 60 s timeout,
+  quantify.py's JSON error object passed through.
+- `src/modules/gel/GelModule.ts`: image + SVG overlay in crop coords —
+  lane lines drag in x (a shared boundary moves both lanes), band
+  boxes move and resize top/bottom, exclude zones drag; **Save &
+  rerun** writes regions.json and refreshes the numbers table
+  (lane · y · volume · frac). Opening a .png/.jpg/.webp from the 📁
+  panel routes here — `openByPath` intercepts before the text read
+  (utf8-decoding a PNG is mojibake); gel is a fifth mode in
+  computeMode, mutually exclusive with svg/doc/refs/style.
+- `ls` now lists images + .csv + .regions.json; .json opens as a text
+  tab; MIME map gained jpg/webp.
+- Smoke tests (throwaway dev server rooted at the fixture dir):
+  rerun / detect / save / error / forbidden all green; widening the
+  WT window [100,147]→[90,160] moved its volume 2465.5→2740.6 and
+  persisted to the file. 272 tests pass; server rebuilt with INK_BASE
+  and bounced (job 39498856, a1132u31n04).
+
+### G2 polish rounds (same evening, browser-tested by the user)
+
+- Band grips (the top/bottom resize strips) read as stray boxes at rest —
+  now invisible until the band is hovered (band elements grouped in a `<g>`,
+  CSS `:hover` reveals; grips stay hit-testable while invisible).
+- Bug caught by the user: hiding the shared toolbar in gel mode also hid
+  the file tabs (they live inside `#toolbar`) — no way back to the md
+  editor. Toolbar now stays in gel mode; 📁 ¶ 📚 ✕ declare `gel` in
+  data-modes; every tab click / backToSvg / closeFile exits the gel view.
+- Zoom: Ctrl/⌘+wheel at cursor, ＋−⤢ buttons, fit-on-open (never past
+  1:1); transform wrapper around img+svg, so the overlay zooms with the
+  pixels and the drag math (which measures the on-screen scale) stays
+  exact. Scroll extent carried by an explicitly sized wrap.
+- Session: the gel image is the active file while shown (RESTORABLE gained
+  image extensions; sessionState pushes it) — reload restores the blot,
+  rerunning regions.json (saved adjustments survive; unsaved drags don't).
+- Numbers panel: splitter (invert, `ink.gel.table.w`) + ▤ hide button
+  (`ink.gel.table.off`), both persisted.
+- The panel became an editor: lane-name and y₀–y₁ input cells (invalid
+  snaps back), ✕ per band, double-click a lane adds a 40 px window
+  (overlap-guarded). volume/frac are read-only and blank to `—` after any
+  edit until Save & rerun — no stale numbers next to changed windows.
+  273 tests pass (new: image restore through the session plan).
+- Examples moved to `inkwell/gel/` (served root) so the GUI can open and
+  re-save them; the repo's `.tmp/gels` is gone.
+
+Next: G3 live re-run on save; tif display (sidecar raster); crop editing
+from the GUI.

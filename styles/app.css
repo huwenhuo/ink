@@ -540,6 +540,62 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 }
 .doc-fit-btns button:hover { background: var(--accent); color: #fff; }
 
+/* gel quantifier: image + draggable overlay + numbers (G2) */
+
+.gel-view { position: absolute; inset: 0; z-index: 2; flex-direction: column; background: var(--chrome-bg); }
+.gel-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #3a3f46; }
+.gel-name { font-size: 12px; color: #d7dae0; margin-right: 6px; }
+.gel-bar input[type='number'] {
+  width: 46px; background: #23262a; color: #d7dae0; border: 1px solid #464b53;
+  border-radius: 5px; padding: 3px 6px; font: 12px ui-monospace, monospace;
+}
+.gel-labels {
+  flex: 0 1 180px; background: #23262a; color: #d7dae0; border: 1px solid #464b53;
+  border-radius: 5px; padding: 3px 8px; font: 12px ui-monospace, monospace;
+}
+.gel-bar button {
+  background: #363b42; color: #d7dae0; border: 1px solid #464b53; border-radius: 5px;
+  padding: 3px 10px; cursor: pointer; font-size: 12px;
+}
+.gel-bar button:hover { background: #464b53; }
+.gel-bar button.gel-primary { background: #2f5f8f; border-color: #3d76ad; }
+.gel-bar button.gel-primary:hover { background: #3d76ad; }
+.gel-status { font-size: 11px; color: #9aa3ad; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gel-main { flex: 1; display: flex; min-height: 0; }
+.gel-canvas { flex: 1; overflow: auto; background: #17191d; padding: 12px; }
+/* the wrap carries the scaled size (scroll extent); the scale layer carries
+   the transform, so the SVG overlay zooms with the pixels it annotates */
+.gel-wrap { position: relative; display: block; }
+.gel-scale { position: relative; width: max-content; transform-origin: 0 0; }
+.gel-img { display: block; user-select: none; }
+.gel-svg { position: absolute; left: 0; top: 0; touch-action: none; }
+.gel-svg .gel-edge { stroke: #4a9eff; stroke-width: 2; pointer-events: none; }
+.gel-svg .gel-band { fill: transparent; stroke: #ff5a3c; stroke-width: 2; }
+/* grips stay invisible until the band is hovered — resting there full-width
+   they looked like two extra boxes drawn around every band */
+.gel-svg .gel-band-handle { fill: transparent; }
+.gel-svg .gel-band-g:hover .gel-band-handle { fill: rgba(255, 90, 60, 0.45); }
+.gel-svg .gel-lane-name { fill: #4a9eff; font: 12px ui-monospace, monospace; pointer-events: none; }
+.gel-table {
+  width: 250px; flex: 0 0 auto; /* the splitter writes an inline width over this */
+  border-left: 1px solid #3a3f46; overflow: auto; background: var(--chrome-bg);
+  font: 12px ui-monospace, monospace; color: #d7dae0;
+}
+.gel-row { display: grid; grid-template-columns: 1fr 74px 1fr 46px 18px; gap: 6px; padding: 4px 10px; border-bottom: 1px solid #2a2f36; align-items: center; }
+.gel-row.gel-head { color: #9aa3ad; position: sticky; top: 0; background: var(--chrome-bg); }
+.gel-vol { text-align: right; }
+.gel-frac { text-align: right; color: #7fc47f; }
+/* editable cells: quiet until focused — the table edits the regions file */
+.gel-cell {
+  width: 100%; min-width: 0; background: transparent; border: 1px solid transparent;
+  border-radius: 3px; color: inherit; font: inherit; padding: 1px 3px;
+}
+.gel-cell:hover { border-color: #3a3f46; }
+.gel-cell:focus { background: #23262a; border-color: var(--accent); outline: none; }
+.gel-del { background: none; border: none; color: #6a7079; cursor: pointer; font-size: 11px; padding: 0 2px; }
+.gel-del:hover { color: #ff5a3c; }
+.gel-hint { padding: 8px 10px; font-size: 11px; color: #6a7079; font-style: italic; }
+
 /* refs manager mode */
 
 .refs-view { position: absolute; inset: 0; z-index: 2; flex-direction: column; background: var(--chrome-bg); }

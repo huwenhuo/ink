@@ -168,3 +168,18 @@ Everything below runs in the browser; compile happens server-side.
     the text tab → the file closes, figure and docs stay. Pick a `.bib`
     from the browser while the sheet is up → refs opens *over* it, not
     underneath.
+30. **Gel quantifier (G2)** — pick a `.png`/`.jpg`/`.webp` blot from the 📁
+    panel: the gel view opens (shared toolbar steps out, the view brings its
+    own). First open with no regions file: auto-detects 4 lanes — set the
+    lane count + labels and press **Detect** to redo it. Drag the blue lane
+    lines (x), the red band boxes (move + top/bottom resize; the resize grips
+    light up on hover), the hatched exclude zones (y). The numbers panel is an
+    editor: lane names and y₀–y₁ windows are input cells, ✕ deletes a band,
+    double-click a lane on the image adds one; volume/frac stay read-only and
+    blank until the next run. **Save & rerun** writes `<stem>.regions.json`
+    beside the image and re-measures. Ctrl+wheel zooms at the cursor, ＋−⤢
+    zoom/fit, ▤ hides the numbers panel, its splitter resizes it. Reload the
+    page → the image comes back (session) with the saved regions rerun.
+    Reopen the image → the same numbers come back (it reruns the file, it
+    does not re-detect). In a shell, `python scripts/quantify.py x.png
+    --regions x.regions.json --json` reproduces the same rows.

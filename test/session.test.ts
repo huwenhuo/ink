@@ -54,6 +54,15 @@ describe('parseSession', () => {
     expect(parseSession(serializeSession(s), null)).toEqual(s);
   });
 
+  it('restores a gel image that was on screen', () => {
+    // the gel view has no tab: its png is in the set only while shown
+    const s: Session = { open: ['/a/x.md', '/g/gelB.png'], active: '/g/gelB.png' };
+    expect(parseSession(serializeSession(s), null)).toEqual(s);
+    const plan = restorePlan(parseSession(serializeSession(s), null)!);
+    expect(plan.active).toBe('/g/gelB.png');
+    expect(plan.tabs).toEqual(['/a/x.md']); // the doc comes back as a tab behind it
+  });
+
   it('carries the library and which view of it was on screen', () => {
     // the table was showing: the shown flag rides along
     const shown: Session = {

@@ -75,6 +75,9 @@ const MIME: Record<string, string> = {
   '.bib': 'application/x-bibtex; charset=utf-8',
   '.pdf': 'application/pdf',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -322,7 +325,7 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       const live = infos.filter((i): i is LsEntry => i !== null);
       const dirs = live.filter((i) => i.dir).map((i) => i.name).sort((a, b) => a.localeCompare(b));
       const files = live
-        .filter((i) => !i.dir && /\.(svg|md|bib|style)$/i.test(i.name))
+        .filter((i) => !i.dir && /\.(svg|md|bib|style|png|jpe?g|webp|csv|regions\.json)$/i.test(i.name))
         .map(({ name, size, mtimeMs }) => ({ name, size, mtimeMs }))
         .sort((a, b) => a.name.localeCompare(b.name));
       res.setHeader('content-type', 'application/json');
@@ -449,6 +452,22 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       await mkdir(dirname(to), { recursive: true });
       await rename(path, to);
       res.end('ok');
+    } else if (url.pathname === '/ink-api/gel' && req.method === 'POST') {
+      // body {} reruns <stem>.regions.json; {regions} saves+measures;
+      // {detect:{lanes,labels,exclude,crop}} runs detection (see ink-gel.ts)
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      let body: object = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        /* empty/garbage body -> rerun existing regions */
+      }
+      const { gelQuant } = await import('./ink-gel');
+      const result = await gelQuant(path, body as Parameters<typeof gelQuant>[1]);
+      res.statusCode = result.ok ? 200 : 422;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
     } else {
       res.statusCode = 404;
       res.end('not found');

@@ -33,6 +33,7 @@ import { Viewport } from '../core/view/Viewport';
 import { DocModule } from '../modules/doc/DocModule';
 import { StylePane } from '../modules/doc/StylePane';
 import { RefsModule } from '../modules/refs/RefsModule';
+import { GelModule } from '../modules/gel/GelModule';
 import { NodeModule } from '../modules/nodes/NodeModule';
 import { TextRecoverModule } from '../modules/textrecover/TextRecoverModule';
 import { ShapesModule } from '../modules/shapes/ShapesModule';
@@ -83,6 +84,7 @@ export class App {
   private recover: TextRecoverModule;
   private docs: DocModule;
   private refs: RefsModule;
+  private gel: GelModule;
   private browser: FileBrowser;
   private files: FilePanel;
   private lastDir = '';
@@ -215,6 +217,7 @@ export class App {
           // (buffer stays in memory) and the standalone style editor
           // (saved best-effort — same auto-save as the Place panel)
           if (this.refs.active) this.refs.exit();
+          this.gel.exit();
           if (!this.styleWrap.hidden) {
             this.stashText();
             void this.styleView.save().catch(() => {});
@@ -235,6 +238,14 @@ export class App {
       // the other view of the library: the raw .bib in the text pane
       onShowText: () => {
         if (this.refs.path) void this.openByPath(this.refs.path);
+      },
+    });
+    this.gel = new GelModule({
+      host,
+      status: (t) => this.setStatus(t),
+      onActiveChanged: () => {
+        this.applyMode();
+        this.writeSession(); // the gel image is the active file while shown
       },
     });
     this.styleView = new StylePane({
@@ -516,8 +527,12 @@ export class App {
     const texts = this.textTabs.map((t) => (t.link instanceof ServerFileLink ? t.link.path : null));
     for (const p of [this.svgPath, this.refs.path, ...texts]) if (p) open.push(p);
     const mode = this.computeMode();
+    // the gel view has no tab — its image is only worth restoring while shown
+    if (mode === 'gel') open.push(this.gel.path);
     const active =
-      mode === 'svg'
+      mode === 'gel'
+        ? this.gel.path
+        : mode === 'svg'
         ? this.svgPath
         : mode === 'refs'
           ? this.refs.path
@@ -543,6 +558,7 @@ export class App {
     if (/\.(md|markdown)$/i.test(name)) {
       this.styleWrap.hidden = true;
       this.refs.exit();
+      this.gel.exit();
       this.docs.enter(name, text, link);
       return;
     }
@@ -550,9 +566,10 @@ export class App {
     // already open. It must not touch the figure — neither its document (that
     // labelled the figure's tab "x.style" and then dropped it from the strip)
     // nor its link (Save would then write the sheet onto the .svg).
-    if (/\.(style|bib)$/i.test(name)) {
+    if (/\.(style|bib|json)$/i.test(name)) {
       if (this.docs.active) this.docs.exit();
       this.refs.exit();
+      this.gel.exit();
       const t = this.registerTextTab(name, text, link);
       if (show) this.showTextTab(t);
       else if (this.textShown === t.key) {
@@ -566,6 +583,7 @@ export class App {
     this.styleWrap.hidden = true;
     if (this.docs.active) this.docs.exit();
     this.refs.exit();
+    this.gel.exit();
     const result = this.doc.load(text, name);
     if (!result.ok) {
       this.setStatus(`Could not open ${name}: ${result.error}`);
@@ -590,7 +608,8 @@ export class App {
   }
 
   /** The editing context the toolbar follows (data-modes in index.html). */
-  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' | 'style' {
+  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' | 'style' | 'gel' {
+    if (this.gel.active) return 'gel';
     if (!this.styleWrap.hidden) return 'style';
     if (this.refs.active) return 'refs';
     if (this.docs.active) return 'doc';
@@ -618,7 +637,9 @@ export class App {
       el.hidden = !(el.dataset.modes ?? '').split(' ').includes(mode);
     }
     this.hint.style.display = mode === 'empty' ? 'flex' : 'none'; // start screen
-    // the toolbar is editing chrome — the start screen replaces it entirely
+    // the toolbar is editing chrome — the start screen replaces it entirely.
+    // gel mode keeps it: the open-file tabs live here, and hiding it left no
+    // way back to the md editor (the gel view adds its own bar below)
     const toolbar = document.getElementById('toolbar');
     if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
     this.renderSvgTab();
@@ -755,6 +776,7 @@ export class App {
     if (this.textShown !== t.key) this.stashText();
     this.textShown = t.key;
     this.textLink = t.link;
+    this.gel.exit(); // any tab click leaves the gel view (it has no tab)
     this.styleView.load(t.name, t.text);
     this.styleView.show();
     this.styleWrap.hidden = false;
@@ -803,6 +825,7 @@ export class App {
     if (this.computeMode() === 'svg') return;
     if (this.docs.active) this.docs.exit();
     if (this.refs.active) this.refs.exit();
+    this.gel.exit();
     this.styleWrap.hidden = true; // the text view yields, its tab stays open
     this.applyMode();
     this.overlay.drawSelection(this.selection, this.stage);
@@ -851,6 +874,7 @@ export class App {
    *  underneath it — visible only as a toolbar that no longer matches. */
   private openLibrary(path: string): void {
     this.styleWrap.hidden = true;
+    this.gel.exit();
     void this.refs.openPicked(path);
     // the table and the raw text are two views of one file: the strip shows
     // the file either way, so the text tab comes along without stealing focus
@@ -861,6 +885,7 @@ export class App {
   private async toggleRefs(): Promise<void> {
     if (!this.refs.active) {
       this.docs.exit();
+      this.gel.exit();
       // refs draws over the canvas too, and the text pane is the topmost of the
       // three — leave it up and the library would open underneath it
       this.styleWrap.hidden = true;
@@ -879,6 +904,7 @@ export class App {
     this.docs.exit();
     this.docs.closeAll(); // "Closed" means the whole strip, not just the view
     this.refs.exit();
+    this.gel.exit();
     this.styleWrap.hidden = true;
     this.styleView.clear();
     this.textTabs = [];
@@ -912,6 +938,16 @@ export class App {
   async openByPath(path: string, show = true): Promise<void> {
     const p = path.trim();
     this.files.setActive(p);
+    // raster images are the gel quantifier's turf — and they must never reach
+    // link.read(): utf8-decoding a PNG is mojibake the text pane would show
+    if (/\.(png|jpe?g|webp)$/i.test(p)) {
+      this.styleWrap.hidden = true;
+      this.docs.exit();
+      this.refs.exit();
+      await this.gel.enter(p);
+      this.applyMode();
+      return;
+    }
     const link = new ServerFileLink(p);
     try {
       const text = await link.read();
