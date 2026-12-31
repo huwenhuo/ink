@@ -134,6 +134,12 @@ export async function apiMkdir(path: string): Promise<void> {
   if (!r.ok) throw new Error((await r.text()).slice(0, 200));
 }
 
+/** Delete a server-side file or folder (folders recursively). Permanent. */
+export async function apiRemove(path: string): Promise<void> {
+  const r = await fetch(`${apiUrl('rm')}?path=${encodeURIComponent(path)}`, { method: 'POST' });
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+}
+
 /**
  * Relative path from a directory to a file, for frontmatter references
  * (`bibliography: ../../refs/library.bib`). Pure; both sides absolute.

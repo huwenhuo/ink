@@ -7,7 +7,7 @@
  * companion.
  */
 
-import { apiExists, apiInkwell, apiMkdir, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
+import { apiExists, apiInkwell, apiMkdir, apiRemove, apiRoots, apiWriteFile, listDir, relpath, type DirListing } from '../core/doc/FileLink';
 import { SVG_TEMPLATE, styleTemplate } from '../core/doc/templates';
 import { makeSplitter } from './splitter';
 
@@ -52,8 +52,13 @@ export class FilePanel {
       b.addEventListener('click', fn);
       return b;
     };
-    head.append(
-      this.selectEl,
+    // two rows: the folder on its own (long paths need the width), then the tools
+    const pathRow = document.createElement('div');
+    pathRow.className = 'fp-head-row';
+    pathRow.append(this.selectEl);
+    const btnRow = document.createElement('div');
+    btnRow.className = 'fp-head-row';
+    btnRow.append(
       mkBtn('↑', 'up one level', () => {
         const parent = this.base.replace(/\/[^/]*\/?$/, '') || '/';
         if (parent !== this.base) void this.setBase(parent);
@@ -66,6 +71,7 @@ export class FilePanel {
       mkBtn('🗀', 'new folder here', () => void this.newFolder()),
       mkBtn('⌂', 'root at the open file’s folder', () => this.rootAtActive()),
     );
+    head.append(pathRow, btnRow);
     this.treeEl = document.createElement('div');
     this.treeEl.className = 'fp-tree';
     this.root.append(head, this.treeEl);
@@ -199,6 +205,37 @@ export class FilePanel {
     this.render();
   }
 
+  /**
+   * 🗑 menu item: delete a server-side file or folder. Permanent — a file
+   * API has no trash — so the confirm names what goes (a folder says how
+   * many items ride along when we have its listing), and root folders are
+   * refused by the server regardless.
+   */
+  private async removeEntry(path: string, isDir: boolean): Promise<void> {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const listing = isDir ? this.cache.get(path) : undefined;
+    const n = listing instanceof Error || !listing ? -1 : listing.dirs.length + listing.files.length;
+    const what = isDir ? `folder ${name}${n > 0 ? ` and its ${n} items` : ''}` : `file ${name}`;
+    if (!confirm(`Delete ${what}?\nThis is permanent — there is no trash.`)) return;
+    const parent = path.slice(0, path.lastIndexOf('/')) || '/';
+    try {
+      await apiRemove(path);
+    } catch (err) {
+      alert(`delete failed: ${String(err)}`);
+      return;
+    }
+    if (this.active === path) this.active = '';
+    this.expanded.delete(path);
+    // deleting the shown folder (or an ancestor of it): move up instead
+    if (this.base === path || this.base.startsWith(path + '/')) {
+      await this.setBase(parent);
+      return;
+    }
+    this.cache.delete(parent);
+    await this.ensure(parent);
+    this.render();
+  }
+
   // right-click menu: make any folder the tree root (no more whole-tree view)
   private menu: HTMLDivElement | null = null;
 
@@ -222,6 +259,7 @@ export class FilePanel {
     };
     if (dir !== this.base) item(`⌂ root here — ${label}`, () => void this.setBase(dir));
     if (isDir) item('🗀 new folder inside', () => void this.makeFolder(dir));
+    item(`🗑 delete ${label}`, () => void this.removeEntry(dir, isDir));
     item('copy path', () => void navigator.clipboard?.writeText(dir).catch(() => {}));
     menu.style.left = `${Math.min(x, window.innerWidth - 220)}px`;
     menu.style.top = `${Math.min(y, window.innerHeight - 80)}px`;

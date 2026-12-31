@@ -668,7 +668,8 @@ input[type="range"].ctl { width: 90px; padding: 0; }
   background: #26292e; border-right: 1px solid #3a3f46; min-height: 0;
 }
 #app.files-off #file-panel { display: none; }
-.fp-head { display: flex; gap: 4px; padding: 5px 6px; border-bottom: 1px solid #3a3f46; }
+.fp-head { display: flex; flex-direction: column; gap: 4px; padding: 5px 6px; border-bottom: 1px solid #3a3f46; }
+.fp-head-row { display: flex; gap: 4px; }
 .fp-head select {
   flex: 1; min-width: 0; background: #23262a; color: #d7dae0;
   border: 1px solid #464b53; border-radius: 4px; font-size: 11px;

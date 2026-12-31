@@ -25,7 +25,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, dirname, join, resolve, sep } from 'node:path';
 import type { Connect, Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { allowedRoots, inkwellDir } from './ink-paths';
@@ -393,6 +393,15 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
     } else if (url.pathname === '/ink-api/mkdir' && req.method === 'POST') {
       // recursive, so `2027/study` works; an existing folder is not an error
       await mkdir(path, { recursive: true });
+      res.end('ok');
+    } else if (url.pathname === '/ink-api/rm' && req.method === 'POST') {
+      // a root folder is the app's reach itself — never deletable through it
+      if (allowedRoots().some((r) => resolve(path) === r)) {
+        res.statusCode = 400;
+        res.end('refusing to delete a root folder');
+        return;
+      }
+      await rm(path, { recursive: true });
       res.end('ok');
     } else {
       res.statusCode = 404;
