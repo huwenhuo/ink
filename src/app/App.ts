@@ -42,6 +42,7 @@ import { FileBrowser } from '../ui/FileBrowser';
 import { FilePanel } from '../ui/FilePanel';
 import { EditPanel } from '../ui/EditPanel';
 import { ElementTree } from '../ui/ElementTree';
+import { makeSplitter } from '../ui/splitter';
 import {
   LEGACY_KEY,
   parseSession,
@@ -144,6 +145,11 @@ export class App {
     });
 
     this.tree = new ElementTree(document.getElementById('tree-panel')!, this.selection);
+    // drag the element tree wider/narrower (survives reloads)
+    const treeSplit = document.createElement('div');
+    treeSplit.className = 'splitter splitter-tree';
+    document.getElementById('tree-panel')!.insertAdjacentElement('afterend', treeSplit);
+    makeSplitter({ handle: treeSplit, target: document.getElementById('tree-panel')!, prop: 'width', min: 160, storageKey: 'ink.tree.w' });
     this.resize = new ResizeTool({
       doc: this.doc,
       stage: this.stage,
@@ -167,6 +173,12 @@ export class App {
       history: this.history,
       onDocChanged: () => this.onDocChanged(),
     });
+    // property panel mirrors the tree: draggable, remembered, drag left grows
+    const editSplit = document.createElement('div');
+    editSplit.className = 'splitter splitter-edit';
+    const editPanel = document.getElementById('edit-panel')!;
+    editPanel.insertAdjacentElement('beforebegin', editSplit);
+    makeSplitter({ handle: editSplit, target: editPanel, prop: 'width', min: 180, storageKey: 'ink.edit.w', invert: true });
     this.shapes = new ShapesModule({
       doc: this.doc,
       stage: this.stage,

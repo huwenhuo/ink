@@ -9,8 +9,10 @@ export function makeSplitter(opts: {
   prop: 'width' | 'flexBasis';
   min: number;
   storageKey?: string;
+  /** panel sits RIGHT of the handle (drag left grows it) */
+  invert?: boolean;
 }): void {
-  const { handle, target, prop, min, storageKey } = opts;
+  const { handle, target, prop, min, storageKey, invert } = opts;
   handle.classList.add('splitter');
   const saved = storageKey ? Number(localStorage.getItem(storageKey)) : 0;
   if (saved >= min) target.style[prop] = `${saved}px`;
@@ -22,7 +24,8 @@ export function makeSplitter(opts: {
     const set = (w: number) => {
       target.style[prop] = `${Math.max(min, w)}px`;
     };
-    const move = (ev: PointerEvent) => set(startW + (ev.clientX - startX));
+    const move = (ev: PointerEvent) =>
+      set(startW + (invert ? -1 : 1) * (ev.clientX - startX));
     const up = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);

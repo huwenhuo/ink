@@ -105,7 +105,11 @@ body {
    not on screen. */
 #app:not(.svg-mode) #stage,
 #app:not(.svg-mode) #tree-panel,
-#app:not(.svg-mode) #edit-panel { display: none; }
+#app:not(.svg-mode) .splitter-tree,
+#app:not(.svg-mode) #edit-panel,
+#app:not(.svg-mode) .splitter-edit { display: none; }
+/* the handle follows its panel (E / P hide the panels) */
+#app.tree-off .splitter-tree, #app.edit-off .splitter-edit { display: none; }
 
 #tree-panel {
   width: 230px;
