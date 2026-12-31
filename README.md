@@ -58,16 +58,36 @@ just Node. On macOS:
 ```bash
 brew install node pandoc typst python3
 pip3 install pymupdf python-pptx
-INK_FILE_ROOTS=~/Documents/myproject npm run dev   # http://localhost:5173
+cp public/fonts/*.otf ~/Library/Fonts/   # so typst sees the browser's faces
+INK_FILE_ROOTS=~/Documents/myproject \
+INK_PANDOC=pandoc INK_TYPST=typst INK_PY=python3 \
+npm run dev                              # http://localhost:5173
 ```
 
-`INK_PANDOC` / `INK_TYPST` / `INK_PY` point at the tools when they're
-not on `PATH`; `start.sh` is only the cluster wrapper (build + OOD URL),
-`npm run dev` is the app everywhere. Match typst to the cluster's 0.15.x
-for byte-identical PDFs, and install `public/fonts/*.otf` into
-`~/Library/Fonts` so typst sees the same faces the browser does. Your
-documents are plain text: keep them in a git repo (or any folder sync)
-and the file watcher reloads when the other copy changes.
+The `INK_*` variables are **required** off-cluster: the compile code
+defaults to the cluster's conda paths and does not search `PATH` — the
+bare names above select the Homebrew ones. Match typst to the cluster's
+0.15.x for byte-identical PDFs. `start.sh` is only the cluster wrapper
+(build + OOD URL); `npm run dev` is the app everywhere. Your documents
+are plain text: keep them in a git repo (or any folder sync) and the
+file watcher reloads when the other copy changes.
+
+### Share it with your household
+
+Ink has no login — whoever reaches the port can read and write
+everything under `INK_FILE_ROOTS`, so keep that folder small and
+deliberate.
+
+- Same WiFi: add `--host` (`npm run dev -- --host`, allow the macOS
+  firewall prompt once) and hand out `http://<your-mac's-ip>:5173`.
+- Anywhere: [Tailscale](https://tailscale.com) on each device — a
+  private mesh, no router port-forwarding, each person their own tailnet
+  account: `http://<mac-name>.tailscale-ts.net:5173`.
+- Keep the Mac awake while serving (`caffeinate -s`).
+
+Everyone else just opens the URL — nothing to install or clone on their
+machines. Never port-forward the router at this app: an unauthenticated
+read/write file API on a public IP gets found within hours.
 
 ## Built with — and for — AI coding agents
 
