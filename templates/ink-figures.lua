@@ -180,6 +180,12 @@ function Pandoc(doc)
         label = b.attr and b.attr.identifier or '',
         caption = b.caption and pandoc.utils.stringify(b.caption.long) or '',
       }
+    elseif (b.t == 'Para' or b.t == 'Plain') and b.content[1]
+      and b.content[1].t == 'Image' then
+      -- captionless image (empty alt): pandoc makes no Figure block and
+      -- typst never numbers it, so n = 0 — the locator pairs these with
+      -- the images the captioned pass left over, in reading order
+      figs[#figs + 1] = { n = 0, label = '', caption = '' }
     end
   end
   writeManifest(figs)

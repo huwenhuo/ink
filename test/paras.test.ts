@@ -100,6 +100,21 @@ describe('locateParas', () => {
     });
   });
 
+  it('unlabeled figures pair with the unlabeled rects in document order', () => {
+    const md = '![](figs/a.png){width=95%}\n\nSome prose between the two pictures, long enough to match on the page.\n\n![](figs/b.png){width=82%}\n';
+    const lns = [L(1, 100, 'Some prose between the two pictures, long enough')];
+    const paras = locateParas(md, lns, [
+      { label: '', page: 1, x: 40, y: 20, w: 300, h: 200 },
+      { label: 'fig:x', page: 2, x: 10, y: 10, w: 50, h: 50 },
+      { label: '', page: 2, x: 40, y: 300, w: 260, h: 180 },
+    ]);
+    const figs = paras.filter((p) => p.kind === 'figure');
+    expect(figs).toHaveLength(2);
+    expect(figs[0].rects[0]).toEqual({ page: 1, x: 40, y: 20, w: 300, h: 200 });
+    expect(figs[1].rects[0]).toEqual({ page: 2, x: 40, y: 300, w: 260, h: 180 });
+    expect(figs[0].src).toBe('figs/a.png');
+  });
+
   it('drops unmatched blocks without breaking later matches', () => {
     const md = '$$\n\\sum_i x_i = 5\n$$\n\nA real paragraph with normal prose that renders as text on the page.\n';
     const lns = [

@@ -1,4 +1,4 @@
-"""Locate labeled figures in a compiled PDF: which PAGE each landed on, and
+"""Locate figures in a compiled PDF: which PAGE each landed on, and
 where on that page.
 
 The lua filter (ink-figures.lua) writes a manifest of every image figure in
@@ -6,7 +6,9 @@ document order — typst numbers them in that same anchor order — so entry N
 is "Figure N". Here we find the caption block starting with "Figure N:"
 that sits directly under an image (a body-text reference like "see Figure 1"
 has no colon and no adjacent image, so it cannot match) and report the
-image's page + rect.
+image's page + rect. Unlabeled entries (no caption exists) pair with the
+images the labeled pass left over, in reading order, only if the counts
+agree exactly.
 
 Usage: python -I ink_figloc.py <pdf> <manifest.json> [wrap=<label>]
 Prints JSON: [{"label","page","x","y","w","h"}] (page is 1-based).
@@ -66,8 +68,11 @@ def main() -> None:
         if a.startswith("wrap="):
             want_wrap = a[5:]
     out = []
+    used = []  # (page index, bbox tuple) claimed by a labeled match
+    unlabeled = []
     for e in entries:
         if not e.get("label"):
+            unlabeled.append(e)
             continue
         want = f"Figure {e['n']}:"
         cap = " ".join((e.get("caption") or "").split())[:24]
@@ -88,7 +93,20 @@ def main() -> None:
                 if best is not None and bestd < 60:
                     hit, cap_rect = best, br
                     break
+                # svg figures embed as vector paths, not images: take the
+                # union of sizeable drawing paths sitting right above the
+                # caption (text rules/borders are far too thin to qualify)
+                dr = [x["rect"] for x in pg.get_drawings()
+                      if x["rect"].width > 40 and x["rect"].height > 40
+                      and br.y0 - 60 <= x["rect"].y1 <= br.y0 + 2]
+                if dr:
+                    u = pymupdf.Rect(dr[0])
+                    for r in dr[1:]:
+                        u |= r
+                    hit, cap_rect = u, br
+                    break
             if hit:
+                used.append((i, (hit.x0, hit.y0, hit.x1, hit.y1)))
                 rec = {
                     "label": e["label"],
                     "page": i + 1,
@@ -136,6 +154,31 @@ def main() -> None:
                     return
                 out.append(rec)
                 break
+    if unlabeled:
+        # unlabeled figures have no "Figure N:" caption to find: pair them
+        # with the images the labeled pass did not claim, in reading order
+        # (page, top-down) — which equals md order for inline figures. Only
+        # pair when the counts agree exactly: vector (svg) images never show
+        # up in get_image_info, and a mispair would drag the wrong picture.
+        free = []
+        for i, pg in enumerate(doc):
+            for im in sorted(pg.get_image_info(), key=lambda m: m["bbox"][1]):
+                r = pymupdf.Rect(im["bbox"])
+                rt = (r.x0, r.y0, r.x1, r.y1)
+                if not any(i == ui and all(abs(a - b) < 1 for a, b in zip(rt, ur)) for ui, ur in used):
+                    free.append((i, r))
+        if len(free) == len(unlabeled):
+            for i, r in free:
+                out.append(
+                    {
+                        "label": "",
+                        "page": i + 1,
+                        "x": round(r.x0),
+                        "y": round(r.y0),
+                        "w": round(r.width),
+                        "h": round(r.height),
+                    }
+                )
     if want_wrap:
         # wrap target never landed: report as overlap so the solver backs off
         print(json.dumps({"label": want_wrap, "page": 0, "overlap": True, "gap": 0}))

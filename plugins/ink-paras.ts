@@ -128,11 +128,15 @@ function unionRect(lines: PdfLine[]): ParaRect | null {
 /**
  * Match `md`'s blocks against the rendered `lines`. `figs` (the compile's
  * FigurePlacement list) locates figure blocks by `{#label}` — their captions
- * render as "Figure N: …", which no md text equals.
+ * render as "Figure N: …", which no md text equals. Unlabeled figures pair
+ * with the unlabeled rects by order: the manifest and the md list figures
+ * in the same (document) order.
  */
 export function locateParas(md: string, lines: PdfLine[], figs: FigRect[]): ParaLoc[] {
   const anchors = listAnchors(md);
   const figByLabel = new Map(figs.map((f) => [f.label, f]));
+  const unlabeledFigs = figs.filter((f) => !f.label);
+  let ul = 0;
   const lineKeys = lines.map((l) => key(l.t));
   const inFigure = (l: PdfLine) =>
     figs.some((f) => f.page === l.page && l.x + l.w / 2 > f.x - 4 && l.x + l.w / 2 < f.x + f.w + 4
@@ -158,7 +162,7 @@ export function locateParas(md: string, lines: PdfLine[], figs: FigRect[]): Para
     const raw = md.slice(a.start, a.end).trim();
     if (a.kind === 'figure') {
       const label = /\{#([^}\s]+)/.exec(raw)?.[1]; // pandoc ids keep the prefix: {#fig:x}
-      const f = label ? figByLabel.get(label) : undefined;
+      const f = label ? figByLabel.get(label) : unlabeledFigs[ul++];
       const src = /!\[[^\]]*\]\(\s*([^)\s]+)/.exec(raw)?.[1]; // ![alt](path "title") -> path
       if (f)
         out.push({

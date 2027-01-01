@@ -1603,5 +1603,94 @@ What was done (continues 2026-12-31; light theme tokens shipped there):
   completes and opens from the deck. 297 tests pass, tsc clean.
   Checklist #34 added.
 
-Next: user browser-checks checklist #33 + #34 + the warm theme; ggplot2
-backend rung; box/violin; maybe `:x`/`:e` aliases if asked.
+- P2a page gestures (user: "each paragraph is a text box — can we add,
+  remove, move?"; design discussed first, ladder P2a → P2b type-on-page →
+  P3 figure drag): click a paragraph rect → it rings, a floating bar
+  offers ＋ ↑ ↓ ⌫. Every gesture is ONE byte splice on the editor buffer
+  (pure math in `src/modules/doc/pageEdit.ts`, 9 tests in
+  pageedit.test.ts — delete closes up the separator run, move swaps two
+  adjacent blocks and REFUSES when non-whitespace sits between them, so a
+  list/table can never be jumped over), applied via
+  `CodeEditor.applySplice` (single undo entry; Ctrl+Z restores).
+  Delete/move then `save()` — which recompiles — so the page confirms the
+  edit (Place-panel L3 precedent: GUI action → text lands → render
+  confirms). ＋ inserts `\n\n` + caret only: an empty paragraph is
+  invisible in md, so no pointless save; the box appears once typed and
+  rendered. Guards: same double check as pickPara (not dirty + anchors
+  still match the compiled page). 306 tests pass.
+  NEXT (same evening): user reported "no rings" — the gestures had gone
+  into the Page view, but "each paragraph is a text box" was the EDIT
+  view (HtmlEdit surface) all along: the user had been clicking there.
+  Lesson: ask which view before building on one. The bar is now shared
+  (`gestureBar.ts` factory): Page view anchors it to the clicked rect,
+  Edit view anchors it to the focused .he-block (focusin → showEditBar;
+  its buttons blur on purpose so an in-flight inline edit commits before
+  the splice; a deferred focusout check retires it). The Edit view needs
+  no staleness guard — its blocks are rendered from the live buffer, so
+  blockRange(i) IS the buffer's range — and it can swap across lists
+  (the surface numbers raw blocks too), while the Page view still
+  refuses those. Also fixed: `.pv-bar{display:flex}` was beating
+  [hidden] (author CSS always does — need an explicit .pv-bar[hidden]).
+  Next rung when asked: P2b double-click → textarea over the rect
+  (commit-time reflow, not per-keystroke), P3 drag figure = move anchor
+  (float decides placement; corner drops should upsert the .style rule,
+  not invent a new mechanism).
+
+- P2b type-on-the-page, same evening (user reversed the "unnecessary"
+  verdict with "let's finish this, go ahead p2b"): **dbl-click** a Page-
+  view paragraph → a paper-white textarea opens over the rect holding the
+  block's RAW MARKDOWN (it edits the source, visibly). Blur or Ctrl+Enter
+  commits → one undoable applySplice + save (which recompiles); Escape
+  abandons; empty text = delete. PagePreview owns the overlay geometry
+  (widest rect on the block's first page, ≥62% column, ≥4.5em) but asks
+  the host for text (`textFor` = the same dirty+anchor double guard) and
+  hands back commits (`onCommit` refuses if the source went dirty while
+  the textarea was open — nothing writes blindly). setData/clear close an
+  open editor without committing. 4 new jsdom tests (314 total); the
+  layout token test bit me once — paper colors must be rgba literals,
+  not hex, and deliberately NOT chrome tokens (the raster page is white
+  in both themes). Checklist #36.
+
+- P3 figure drag, same evening (user: "let's do p3 now"): Page view,
+  mousedown+drag on a figure rect (5 px threshold; cursor grab/grabbing)
+  → the rect fades, an accent drop line snaps to the nearest block edge
+  (pointer y → page box → PDF points → nearest before/after edge across
+  all block rects, dragged figure excluded). Release → relocateSplices
+  (delete + insert in original coordinates, dispatched through new
+  `CodeEditor.applySplices` as ONE undo entry — CodeMirror's ChangeSet
+  maps them past each other; dropping adjacent to itself is provably a
+  byte-identical no-op, tested) → save → re-render. Semantics stated in
+  the docs: the drag moves the ANCHOR, the float solver still decides
+  placement; corner slots stay the Place panel's (.style `at:`). A drag
+  suppresses the click (never opens the file); re-render/tab-switch
+  cancels an in-flight drag without relocating. 4 new pure tests (318).
+  Checklist #37. That's the ladder: P1 look → P2a structure → P2b words
+  → P3 pictures. P4 (inline formatting chips) remains unbuilt/unasked.
+
+- P3 field report (same evening): user hovered a figure in the real doc
+  (il4 journalclub) — nothing to grab. Two latent gaps in the figure-rect
+  pipeline, both predating P3 (P1 had only ever been exercised on labeled
+  raster figures): (1) captionless figures (`![](x.png){width=95%}`, empty
+  alt → pandoc makes no Figure block) never entered the lua figmanifest at
+  all; (2) svg figures embed as VECTOR paths — pymupdf's get_image_info
+  only lists rasters, so labeled svg figures had no rect either. Fixes:
+  lua manifest now records bare image paragraphs (n=0, label "");
+  ink_figloc pairs label-less entries with the images the captioned pass
+  left over, in reading order, ONLY when counts agree exactly (a mispair
+  would drag the wrong picture); captioned figures with no raster nearby
+  fall back to the union of >40 pt drawing paths sitting directly above
+  the caption (text rules are far too thin to qualify). Verified via curl
+  compiles: journalclub 13/13 figures, report.md + wraptest.md svg rects
+  land exactly on the probed drawing. One self-inflicted crash found this
+  way: this pymupdf's Rect has no `.tuple` — figloc died mid-compile on
+  the first labeled hit (server swallows figloc failures, so the symptom
+  was just "0 figures"). +1 paras test (319).
+
+Next: user browser-checks checklist #33–#37; ggplot2 backend rung;
+box/violin; `:x`/`:e` if asked.
+- Deferred by the user (2027-01-01): a backend-neutral page-break marker
+  (`\newpage`-style, lua-translated per export). The trigger will be real
+  need; until then `{=typst} #pagebreak()` is the PDF-only escape hatch
+  (verified: pandoc needs the `=`, plain ```typst fences print verbatim,
+  `\newpage` is dropped). If built: PPTX semantics decided already —
+  ignore the marker there, and say so in the docs.
