@@ -6,7 +6,7 @@
  * confirms, the text remembers.
  */
 
-import { apiUrl } from '../../core/doc/FileLink';
+import { apiUrl, FileWatcher, ServerFileLink } from '../../core/doc/FileLink';
 import { makeSplitter } from '../../ui/splitter';
 
 type Num2 = [number, number];
@@ -62,6 +62,13 @@ export class GelModule {
   private dirty = false;
   private imgReady = false;
   private drag: Drag | null = null;
+  // G3: GUI edits autosave (debounced); the regions file + image are watched
+  // so outside edits (vim, a hand-run quantify.py) come back live
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private busy = false;
+  private pending = false;
+  private regionsWatcher: FileWatcher | null = null;
+  private imageWatcher: FileWatcher | null = null;
 
   private zoom = 1;
   private canvasEl!: HTMLElement;
@@ -196,12 +203,20 @@ export class GelModule {
       this.deps.status(`gel: ${r.error}`);
       return;
     }
-    this.apply(r.regions, r.rows, `${r.rows?.length ?? 0} bands — drag, edit the table, double-click to add — then Save & rerun`);
+    this.startWatchers();
+    this.apply(r.regions, r.rows, `${r.rows?.length ?? 0} bands — drag, edit the table, double-click to add; edits autosave`);
   }
 
   exit(): void {
     if (!this.active) return;
-    if (this.dirty) this.deps.status('gel view closed — unsaved drags were dropped');
+    // flush a pending autosave: leaving the view must not lose the last edit
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+      void this.rerun();
+    }
+    this.regionsWatcher?.stop();
+    this.imageWatcher?.stop();
     this.active = false;
     this.root.style.display = 'none';
     this.deps.onActiveChanged(false);
@@ -223,17 +238,77 @@ export class GelModule {
     }
   }
 
+  /** Save & rerun — also the autosave target. Writes regions.json beside the
+   *  image and re-measures; concurrent calls re-arm instead of racing. */
   private async rerun(): Promise<void> {
     if (!this.regions) return;
-    this.deps.status('gel: measuring…');
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (this.busy) {
+      this.queueAutosave(300);
+      return;
+    }
+    this.busy = true;
+    const sent = JSON.stringify(this.regions);
     const r = await this.post({ regions: this.regions });
+    this.busy = false;
     if (!r.ok) {
       this.deps.status(`gel: ${r.error}`);
       return;
     }
+    void this.regionsWatcher?.syncBaseline(); // our write is not an outside edit
+    if (JSON.stringify(this.regions) !== sent) {
+      this.queueAutosave(200); // edited while the measurement was in flight
+      return;
+    }
     this.dirty = false;
+    this.pending = false;
     this.apply(r.regions, r.rows, '');
     this.deps.status(`gel: saved regions.json — measured ${r.rows?.length ?? 0} bands`);
+  }
+
+  private queueAutosave(ms = 900): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.rerun();
+    }, ms);
+  }
+
+  /** Outside edit of regions.json (or the image): reread and re-measure —
+   *  unless the GUI holds unsaved edits, which win until they autosave. */
+  private async reloadFromDisk(): Promise<void> {
+    if (this.pending || this.busy || this.saveTimer) return;
+    const r = await this.post({});
+    if (!r.ok) {
+      this.deps.status(`gel: ${r.error}`);
+      return;
+    }
+    void this.regionsWatcher?.syncBaseline();
+    this.apply(r.regions, r.rows, 'reloaded regions.json (edited outside Ink)');
+  }
+
+  private startWatchers(): void {
+    this.regionsWatcher?.stop();
+    this.imageWatcher?.stop();
+    const stem = this.path.replace(/\.[^.]+$/, '');
+    this.regionsWatcher = new FileWatcher(
+      new ServerFileLink(`${stem}.regions.json`),
+      () => void this.reloadFromDisk(),
+      () => {},
+    );
+    this.imageWatcher = new FileWatcher(
+      new ServerFileLink(this.path),
+      () => {
+        this.img.src = `${apiUrl('file')}?path=${encodeURIComponent(this.path)}&v=${Date.now()}`;
+        void this.reloadFromDisk();
+      },
+      () => {},
+    );
+    this.regionsWatcher.start();
+    this.imageWatcher.start();
   }
 
   private async detect(): Promise<void> {
@@ -656,12 +731,14 @@ export class GelModule {
     this.table.append(hint);
   }
 
-  /** edits from the table/overlay: dirty + live overlay, then re-run to measure */
+  /** any GUI edit: live overlay now, autosave (and re-measure) when quiet */
   private markEdited(rerenderTable = true): void {
     this.dirty = true;
+    this.pending = true;
     this.rows = []; // stale: hide numbers that no longer match the windows
     this.sync();
     if (rerenderTable) this.renderTable();
-    this.deps.status('gel: adjusted — Save & rerun writes regions.json');
+    this.deps.status('gel: measuring…');
+    this.queueAutosave();
   }
 }
