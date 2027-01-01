@@ -175,11 +175,50 @@ Everything below runs in the browser; compile happens server-side.
     lines (x), the red band boxes (move + top/bottom resize; the resize grips
     light up on hover), the hatched exclude zones (y). The numbers panel is an
     editor: lane names and y₀–y₁ windows are input cells, ✕ deletes a band,
-    double-click a lane on the image adds one; volume/frac stay read-only and
-    blank until the next run. **Save & rerun** writes `<stem>.regions.json`
-    beside the image and re-measures. Ctrl+wheel zooms at the cursor, ＋−⤢
+    double-click a lane on the image adds one; volume/frac stay read-only.
+    **Edits autosave**: ~1 s after you stop, `<stem>.regions.json` is written
+    and the volumes refresh (**Save & rerun** stays as the manual button).
+    Edit the json in a shell while the view is open → the overlay and table
+    reload themselves. Ctrl+wheel zooms at the cursor, ＋−⤢
     zoom/fit, ▤ hides the numbers panel, its splitter resizes it. Reload the
     page → the image comes back (session) with the saved regions rerun.
     Reopen the image → the same numbers come back (it reruns the file, it
     does not re-detect). In a shell, `python scripts/quantify.py x.png
     --regions x.regions.json --json` reproduces the same rows.
+31. **CSV → plot → figure, three stations (M7)** — pick a `.csv`/`.tsv`
+    from the 📁 panel (try `inkwell/gel/gelB.bands.csv`): the **grid editor**
+    (data only): cells edit in place (Tab/Enter commits, autosaves ~1 s),
+    header inputs rename columns, ＋row ＋col add, click a row number (turns
+    blue) then −row, click a header then −col. Edit the csv in a shell
+    (`echo 'lane5,1,100,10,500,20,0.2' >> gelB.bands.csv`) → the grid
+    reloads itself. Press **📈 Plot**: the **plot interface** opens (no data
+    editing there) — its strip names the **csv** (click it to jump back to
+    the grid; the `.plot.json` it edits is in the tooltip), and the top tab
+    strip keeps a **station tab** (e.g. `gelB.bands.csv`) beside the open
+    docs even after you move to the figure or a doc — click it to walk
+    back, ✕ to close. — chart type **bar / scatter / line** + x / y / group /
+    error selects, a **size** select (panel / column / 1.5col / full —
+    fonts stay 7 pt, strokes scale with the canvas; `custom` if the json
+    disagrees), **Render**, **✎**. First open with no `<stem>.plot.json`:
+    a guess is drawn; the first control change saves the spec beside the
+    csv and redraws. **⤺ data** goes back to the grid. Opening a
+    `.plot.json` from the 📁 panel lands here too. Edit the csv or the
+    plot.json in vim → the figure follows within ~2 s. **✎** opens
+    The left **▤ panel** holds x/y ticks (values, labels, max count,
+    angle, tick pt, y min/max) plus type-aware extras (bar: group/bar
+    gaps; scatter: point size) and the live **plot.json** code box
+    (Apply/↺). **✎** opens `<stem>.plot.svg` in the **figure editor** —
+    matplotlib wrote real `<text>` labels, so double-click edits the
+    title, selection/resize/ style work, Save writes the svg back,
+    publish exports it. Reload the page → whichever station was open
+    comes back. In a shell, `python scripts/plot.py gelB.bands.csv
+    --json` reproduces the same png/pdf/svg beside the csv; the svg
+    carries its spec + csv path in `<metadata>`, so `plot.py --from-svg
+    fig.plot.svg` replots from the figure alone.
+32. **Render conflicts (M7)** — a hand-edited plot.svg is never clobbered:
+    the svg keeps a `_rendered` stamp in its metadata, and if its mtime is
+    later, Render redraws png/pdf only and the status says "hand-edited
+    plot.svg kept (delete it to re-render)". Two tabs or an autosave storm
+    never run two plot.py processes on one csv — the server queues renders
+    per csv. The grid needs no lock: a raced outside edit reloads the grid
+    and the plot interface re-renders from disk (watchers self-heal).

@@ -63,6 +63,25 @@ describe('parseSession', () => {
     expect(plan.tabs).toEqual(['/a/x.md']); // the doc comes back as a tab behind it
   });
 
+  it('restores a csv that was on screen', () => {
+    // the csv view has no tab either: its file is in the set only while shown
+    const s: Session = { open: ['/a/x.md', '/d/counts.csv'], active: '/d/counts.csv' };
+    expect(parseSession(serializeSession(s), null)).toEqual(s);
+    const plan = restorePlan(parseSession(serializeSession(s), null)!);
+    expect(plan.active).toBe('/d/counts.csv'); // openByPath routes it to the grid
+    expect(plan.tabs).toEqual(['/a/x.md']);
+  });
+
+  it('restores the plot interface through its spec file', () => {
+    // the plot view is keyed on <stem>.plot.json — restorable, and the
+    // route sends *.plot.json to the plot interface, not the text pane
+    const s: Session = { open: ['/a/x.md', '/d/counts.plot.json'], active: '/d/counts.plot.json' };
+    expect(parseSession(serializeSession(s), null)).toEqual(s);
+    const plan = restorePlan(parseSession(serializeSession(s), null)!);
+    expect(plan.active).toBe('/d/counts.plot.json');
+    expect(plan.tabs).toEqual(['/a/x.md']);
+  });
+
   it('carries the library and which view of it was on screen', () => {
     // the table was showing: the shown flag rides along
     const shown: Session = {

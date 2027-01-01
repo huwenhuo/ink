@@ -14,6 +14,7 @@ import {
   fitViewport,
   maxScroll,
   zoomAtCursor,
+  zoomStep,
   type Point,
   type ViewState,
 } from './coords';
@@ -67,6 +68,13 @@ export class Viewport extends Emitter {
     // callers hand in the visible size; its centre sits that far of scroll into
     // the content box, and zoomAt wants content-box (stage) coordinates
     this.zoomAt({ x: this.state.scrollX + stageW / 2, y: this.state.scrollY + stageH / 2 }, factor);
+  }
+
+  /** Stepped zoom (− / +, `zoom in|out`): snaps onto exactly 100 % when the
+   *  step crosses it, so the round number is always one click away. */
+  zoomStepCenter(stageW: number, stageH: number, factor: number): void {
+    const target = zoomStep(this.state.scale, factor);
+    this.zoomCenter(stageW, stageH, target / this.state.scale);
   }
 
   /** Drag-to-pan: the figure follows the pointer, so the scroll runs backwards. */

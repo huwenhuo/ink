@@ -596,6 +596,69 @@ input[type="range"].ctl { width: 90px; padding: 0; }
 .gel-del:hover { color: #ff5a3c; }
 .gel-hint { padding: 8px 10px; font-size: 11px; color: #6a7079; font-style: italic; }
 
+/* csv/tsv table editor + data→plot (M7) — the bar reuses .gel-bar */
+.csv-view { position: absolute; inset: 0; z-index: 2; flex-direction: column; background: var(--chrome-bg); }
+select.csv-sel {
+  background: #23262a; color: #d7dae0; border: 1px solid #3a3f46; border-radius: 3px;
+  font: 11px ui-monospace, monospace; padding: 2px 3px; max-width: 96px; min-width: 0;
+}
+select.csv-sel:hover { border-color: #4a5058; }
+.csv-grid { flex: 1; overflow: auto; background: var(--chrome-bg); font: 12px ui-monospace, monospace; color: #d7dae0; }
+.csv-row { display: grid; gap: 0; border-bottom: 1px solid #2a2f36; align-items: center; }
+.csv-row.csv-head { color: #c9ccd2; position: sticky; top: 0; background: var(--chrome-bg); z-index: 1; border-bottom: 1px solid #3a3f46; }
+.csv-ridx {
+  text-align: right; padding: 2px 6px; color: #6a7079; font-size: 10px; user-select: none;
+  cursor: pointer; background: #212429; border-right: 1px solid #2a2f36; overflow: hidden;
+}
+.csv-ridx:hover { color: #d7dae0; }
+.csv-ridx.sel { background: var(--accent); color: #fff; }
+.csv-cell {
+  width: 100%; min-width: 0; background: transparent; border: none; border-right: 1px solid #2a2f36;
+  color: inherit; font: inherit; padding: 2px 5px;
+}
+.csv-cell:hover { background: #212429; }
+.csv-cell:focus { background: #23262a; outline: 1px solid var(--accent); outline-offset: -1px; z-index: 1; position: relative; }
+.csv-h { font-weight: 600; cursor: pointer; }
+.csv-cell.sel { background: rgba(74, 158, 255, 0.12); }
+
+
+/* plot interface (M7) — its own view: controls in the bar, figure centered */
+.plot-view { position: absolute; inset: 0; z-index: 2; flex-direction: column; background: var(--chrome-bg); }
+.plot-bar { flex-wrap: wrap; }
+/* the strip names the csv and clicking it goes back to the grid */
+.plot-csv-name { cursor: pointer; }
+.plot-csv-name:hover { text-decoration: underline; }
+/* the definition row sits under the action row: tighter, one divider */
+.plot-def-row { padding: 4px 8px; border-bottom: 1px solid #3a3f46; }
+.plot-bar:not(.plot-def-row) { border-bottom: none; }
+.plot-num {
+  width: 44px; background: #23262a; color: #d7dae0; border: 1px solid #3a3f46;
+  border-radius: 3px; font: 11px ui-monospace, monospace; padding: 2px 4px;
+}
+.plot-num:focus { border-color: var(--accent); outline: none; }
+.plot-main { flex: 1; display: flex; min-height: 0; }
+/* left panel: tick/spacing controls + the live plot.json escape hatch */
+.plot-panel {
+  width: 240px; flex: 0 0 auto; overflow-y: auto; border-right: 1px solid #3a3f46;
+  background: var(--chrome-bg); padding: 8px 10px 14px;
+}
+.plot-panel h4 { margin: 12px 0 3px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #9aa3ad; }
+.plot-panel h4:first-child { margin-top: 2px; }
+.pp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 3px 0; font-size: 11px; color: #c9ccd2; }
+.pp-in { width: 106px; min-width: 0; background: #23262a; color: #d7dae0; border: 1px solid #3a3f46; border-radius: 3px; font: 11px ui-monospace, monospace; padding: 2px 4px; }
+.pp-in:focus { border-color: var(--accent); outline: none; }
+.plot-code {
+  width: 100%; height: 190px; box-sizing: border-box; background: #1d2024; color: #c9ccd2;
+  border: 1px solid #3a3f46; border-radius: 3px; font: 10.5px/1.45 ui-monospace, monospace;
+  padding: 6px; resize: vertical; white-space: pre;
+}
+.plot-code:focus { border-color: var(--accent); outline: none; }
+.plot-codebtns { display: flex; gap: 6px; margin-top: 5px; }
+.plot-codebtns button { background: #33383f; color: #d7dae0; border: 1px solid #3a3f46; border-radius: 3px; font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.plot-codebtns button:hover { background: #464b53; }
+.plot-stage { flex: 1; min-width: 0; overflow: auto; background: #17191d; display: flex; align-items: flex-start; justify-content: center; padding: 16px; }
+.plot-img { max-width: 100%; max-height: calc(100vh - 140px); user-select: none; background: #fff; border-radius: 2px; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.5); }
+
 /* refs manager mode */
 
 .refs-view { position: absolute; inset: 0; z-index: 2; flex-direction: column; background: var(--chrome-bg); }

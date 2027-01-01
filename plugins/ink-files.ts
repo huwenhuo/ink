@@ -78,6 +78,8 @@ const MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.csv': 'text/csv; charset=utf-8',
+  '.tsv': 'text/tab-separated-values; charset=utf-8',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.txt': 'text/plain; charset=utf-8',
 };
@@ -325,7 +327,7 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       const live = infos.filter((i): i is LsEntry => i !== null);
       const dirs = live.filter((i) => i.dir).map((i) => i.name).sort((a, b) => a.localeCompare(b));
       const files = live
-        .filter((i) => !i.dir && /\.(svg|md|bib|style|png|jpe?g|webp|csv|regions\.json)$/i.test(i.name))
+        .filter((i) => !i.dir && /\.(svg|md|bib|style|png|jpe?g|webp|csv|regions\.json|plot\.json)$/i.test(i.name))
         .map(({ name, size, mtimeMs }) => ({ name, size, mtimeMs }))
         .sort((a, b) => a.name.localeCompare(b.name));
       res.setHeader('content-type', 'application/json');
@@ -400,9 +402,9 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result));
     } else if (url.pathname === '/ink-api/file' && req.method === 'POST') {
-      if (!/\.(svg|md|bib|style|csl)$/i.test(path)) {
+      if (!/\.(svg|md|bib|style|csl|csv|tsv|tab)$/i.test(path)) {
         res.statusCode = 400;
-        res.end('only .svg/.md/.bib/.style/.csl writes are allowed');
+        res.end('only .svg/.md/.bib/.style/.csl/.csv/.tsv/.tab writes are allowed');
         return;
       }
       const chunks: Buffer[] = [];
@@ -465,6 +467,22 @@ async function handler(req: Connect.IncomingMessage, res: MinimalResponse, base:
       }
       const { gelQuant } = await import('./ink-gel');
       const result = await gelQuant(path, body as Parameters<typeof gelQuant>[1]);
+      res.statusCode = result.ok ? 200 : 422;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result));
+    } else if (url.pathname === '/ink-api/plot' && req.method === 'POST') {
+      // body {spec} saves <stem>.plot.json and renders it; {} renders the
+      // existing spec (or plot.py's guess) — see ink-plot.ts
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      let body: object = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        /* empty/garbage body -> render the existing spec */
+      }
+      const { plotRender } = await import('./ink-plot');
+      const result = await plotRender(path, body as Parameters<typeof plotRender>[1]);
       res.statusCode = result.ok ? 200 : 422;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result));

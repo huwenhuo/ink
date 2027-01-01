@@ -44,11 +44,12 @@ describe('app chrome layout', () => {
   });
 
   it('gives every kind of open file its own tab host in the strip', () => {
-    // three owners: App (the figure), App (a .style/.bib text view) and
-    // DocModule (the markdown docs). A fourth kind without a host is what makes
-    // the strip claim nothing is open while a sheet fills the canvas.
+    // four owners: App (the figure), DocModule (the markdown docs), App (a
+    // .style/.bib text view) and App (the last gel/csv/plot station). A kind
+    // without a host is what makes the strip claim nothing is open while a
+    // station fills the canvas.
     const strip = ids(doc.getElementById('toolbar')).filter((id) => id.endsWith('-tab'));
-    expect(strip).toEqual(['svg-tab', 'text-tab']);
+    expect(strip).toEqual(['svg-tab', 'text-tab', 'station-tab']);
     expect(doc.getElementById('doc-tabs')).not.toBeNull();
   });
 

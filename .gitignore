@@ -28,3 +28,4 @@ public/ink-clipper.zip
 
 # scratch/probe files (deck copies, typst probes) — never commit
 .tmp/
+__pycache__/

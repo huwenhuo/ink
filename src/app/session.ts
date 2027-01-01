@@ -11,7 +11,7 @@
 /** Only real work files get restored — not app chrome like index.html or
  *  package.json, which the file panel happily lists. Images count: the gel
  *  view restores through the same active-file path (openByPath routes it). */
-export const RESTORABLE = /\.(md|markdown|svg|bib|style|png|jpe?g|webp)$/i;
+export const RESTORABLE = /\.(md|markdown|svg|bib|style|png|jpe?g|webp|csv|tsv|tab|plot\.json)$/i;
 
 export const SESSION_KEY = 'ink.session';
 /** The single-path entry written before this module existed: still read, once. */

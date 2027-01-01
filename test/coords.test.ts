@@ -16,6 +16,7 @@ import {
   stageToUser,
   userToStage,
   zoomAtCursor,
+  zoomStep,
   type ViewportState,
   type ViewState,
 } from '../src/core/view/coords';
@@ -187,5 +188,29 @@ describe('clampScale / rectDocToStage', () => {
     const vp: ViewportState = { tx: 10, ty: 20, scale: 2 };
     const r = rectDocToStage({ x: 5, y: 5, width: 10, height: 8 }, vp);
     expect(r).toEqual({ x: 20, y: 30, width: 20, height: 16 });
+  });
+});
+
+describe('zoomStep', () => {
+  const UP = 1.25;
+  const DOWN = 1 / 1.25;
+
+  it('lands on exactly 100 % when a step crosses it', () => {
+    expect(zoomStep(0.93, UP)).toBe(1); // fit → zoom in: was 116 %
+    expect(zoomStep(1.12, DOWN)).toBe(1); // fit above 1 → zoom out: was 90 %
+    expect(zoomStep(0.5, UP * 4)).toBe(1); // big step across 1
+  });
+
+  it('steps normally when it does not cross 100 %', () => {
+    expect(zoomStep(1, UP)).toBeCloseTo(1.25); // never stuck at 100
+    expect(zoomStep(1, DOWN)).toBeCloseTo(0.8);
+    expect(zoomStep(1.25, UP)).toBeCloseTo(1.5625);
+    expect(zoomStep(2, DOWN)).toBeCloseTo(1.6);
+  });
+
+  it('lands on 100 % exactly, and respects the clamps', () => {
+    expect(zoomStep(0.8, UP)).toBe(1); // 0.8 × 1.25 = 1 exactly
+    expect(zoomStep(60, UP)).toBe(MAX_SCALE); // clamp, not cross
+    expect(zoomStep(0.016, DOWN)).toBe(MIN_SCALE); // 0.0128 → clamped up
   });
 });

@@ -1456,5 +1456,97 @@ computes, the GUI confirms, the text file is the truth.
 - Examples moved to `inkwell/gel/` (served root) so the GUI can open and
   re-save them; the repo's `.tmp/gels` is gone.
 
-Next: G3 live re-run on save; tif display (sidecar raster); crop editing
-from the GUI.
+## G3 — live re-run (2026-12-31, later)
+
+- GUI edits autosave: any drag/cell/delete/add queues a 900 ms-debounced
+  Save & rerun — regions.json written, volumes back in the table without
+  pressing anything. In-flight edits re-arm (no racing the measurement);
+  leaving the view flushes the pending save. Save & rerun stays as the
+  manual button.
+- Outside edits come back live: FileWatcher on `<stem>.regions.json` and
+  on the image (2 s stat poll, same watcher the text tabs use). A changed
+  json (vim, hand-run quantify.py) reruns and repaints; a replaced image
+  reloads its pixels. The GUI's own writes syncBaseline() so they don't
+  echo; unsaved GUI edits win over a reload until they autosave.
+- 274 tests pass.
+
+Next: tif display (sidecar raster); crop editing from the GUI.
+
+## M7 — CSV/TSV editor + data→plot (2026-12-31, later)
+
+The Prism-shaped "I have numbers, give me a fixed plot" loop, built the gel
+way: text is truth, the GUI confirms, scripts compute. Plan
+`wondrous-hatching-pie` (matplotlib first — ggplot2 rung later, the spec
+stays backend-neutral; full grid editing; bar+error/scatter/line, box/violin
+deferred).
+
+- `scripts/plot.py` (standalone CLI): long-format csv/tsv → `<stem>.plot.png`
+  + `.pdf` beside the data (figure-sized, 7 pt, spine cleanup — drops into
+  the doc pipeline). Truth = `<stem>.plot.json` (plot type, x/y/group, error
+  sem/sd/ci95/none, log axes, labels, size). `--json` contract as quantify.py.
+- Server: `plugins/ink-plot.ts` + `POST /ink-api/plot?path=` — `{spec}` saves
+  the spec and renders, `{}` renders what is on disk. /ink-api/file write
+  allowlist gained csv/tsv/tab; MIME gained text/csv.
+- Client: `src/modules/table/csv.ts` (pure parse/serialize/guessSpec —
+  quoting, CRLF and trailing-newline preserved) + `CsvModule` — grid left
+  (input cells, header renames propagate into the spec, row/col add/delete
+  via click-to-select), Prism-like plot preview right (splitter
+  `ink.csv.plot.w`), toolbar selects, 900 ms autosave + FileWatchers on both
+  the csv and the plot.json (gel G3 pattern). Session restores the csv.
+  288 tests pass (csv round-trip, guessSpec, csv session, module smoke).
+- Server smoke: bar chart of gelB.bands volumes via curl — bars match the
+  gel volumes, SEM bars visible on the two-band lane; bad column → clean
+  JSON error. Fixed a plot.py naming bug the smoke caught: chained
+  `with_suffix` turned `gelB.bands.csv` into `gelB.plot.png` (ate
+  `.bands`); now all three files share the full stem.
+- SVG rung (user: "the plot should be svg that i can edit"): plot.py also
+  writes `<stem>.plot.svg` with `svg.fonttype=none` (text stays `<text>`,
+  14 of them in the gelB smoke), and the toolbar's **✎ SVG** opens it in
+  the figure editor through openByPath — no new editor code; the svg branch
+  already exits the csv view. Render overwrites the svg (the render is the
+  render; editing happens in svg mode).
+
+- Three stations (user: "the csv editor only have edit for data"): the csv
+  view is grid-only with a 📈 button; the **plot interface** is its own
+  module opening `<stem>.plot.json` (type/x/y/group/error + size presets
+  panel→full + in/cm/mm W×H boxes — "8.9cm" strings live in the spec,
+  strokes scale with the canvas, 7 pt fonts never); ✎ → the existing
+  figure editor. openByPath routes `.plot.json` to PlotModule; 📈 and ⤺
+  hop between stations, and `exit()` now awaits the autosave flush (a 📈
+  could otherwise read the csv before its write landed).
+- Left tick panel (▤ show/hide between ⤺ and Render, splitter-remembered):
+  x/y tick values, labels, max count, angle, tick pt, y min/max;
+  type-aware extras (bar: group/bar gaps; scatter: point size); and the
+  live plot.json textarea with Apply/↺ underneath — GUI for the common
+  knobs, text for everything else.
+- Provenance: the plot svg embeds its effective spec + `_csv` (+
+  `_rendered`) in `<metadata>`; `plot.py --from-svg fig.plot.svg` replots
+  png/pdf beside the csv and never touches the svg.
+- Conflict mechanism (user: "lock the csv/svg while plotting is ongoing"):
+  browser-side locks go stale on crashes, so — the server queues renders
+  per csv (in-memory promise chain in ink-plot.ts, no lock files);
+  plot.py stamps `_rendered` in the svg metadata and keeps any svg whose
+  mtime is later (hand-edited in the figure editor) — redraws png/pdf
+  only, reports `svg_kept`, the status says so; delete the svg to force.
+  (A pdf-mtime rule was tried first and is wrong: after one kept render
+  the fresh pdf outdates the kept svg and the next render clobbers it.)
+  The csv needs no lock — watchers + re-render self-heal. Smoke: hand-edit
+  → two renders keep it → delete → fresh render, via the real route.
+- Station tab in the top strip (user: "i still need the csv file name on
+  the top strip, otherwise i can't go back after move around"): the last
+  gel/csv/plot station gets one persistent tab beside the doc tabs — the
+  plot station's tab names the DATA (`gelB.bands.csv`, not the spec);
+  click walks back, ✕ closes. The plot bar's own name is the csv too, and
+  clicking it jumps to the grid. layout.test.ts (written to catch exactly
+  this "strip claims nothing open" gap) now expects the third host.
+- Zoom − / + now lands on exactly 100 % when a step crosses it (pure
+  `zoomStep` in coords.ts + tests; wheel zoom stays continuous — snapping
+  there feels sticky). The ×1.25 ladder from a fit scale (93 % → 116 %)
+  never contained 1 — the user's complaint.
+- Server bounce hit a full node (the user's ood-jupyter holds 5 CPUs,
+  63/64 allocated): sbatch sat Pending, so the server now runs as an
+  `srun --overlap` step of the session allocation again (memory updated:
+  srun arrives with HOME unset — export it). 296 tests pass.
+
+Next: browser-test checklist #31–32; ggplot2 backend rung; box/violin;
+wide→long pivot helper; commit+push when the user says go.

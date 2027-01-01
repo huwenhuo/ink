@@ -34,6 +34,8 @@ import { DocModule } from '../modules/doc/DocModule';
 import { StylePane } from '../modules/doc/StylePane';
 import { RefsModule } from '../modules/refs/RefsModule';
 import { GelModule } from '../modules/gel/GelModule';
+import { CsvModule } from '../modules/table/CsvModule';
+import { PlotModule } from '../modules/table/PlotModule';
 import { NodeModule } from '../modules/nodes/NodeModule';
 import { TextRecoverModule } from '../modules/textrecover/TextRecoverModule';
 import { ShapesModule } from '../modules/shapes/ShapesModule';
@@ -85,6 +87,8 @@ export class App {
   private docs: DocModule;
   private refs: RefsModule;
   private gel: GelModule;
+  private csv: CsvModule;
+  private plot: PlotModule;
   private browser: FileBrowser;
   private files: FilePanel;
   private lastDir = '';
@@ -96,6 +100,10 @@ export class App {
   private svgTabHost: HTMLElement;
   /** The strip's third host: `.style`/`.bib` files shown as plain text. */
   private textTabHost: HTMLElement;
+  private stationTabHost: HTMLElement;
+  /** the last gel/csv/plot station (path to reopen it with + what the tab
+   *  says); survives mode switches so the user can always walk back */
+  private stationTab: { path: string; label: string } | null = null;
   /** Open text files — a list, so two .bib sheets can sit side by side in
    *  the strip. `styleView` is the live buffer of the SHOWN one only; the
    *  others rest in these records (stashText writes the buffer back on
@@ -130,6 +138,7 @@ export class App {
     this.docName = document.createElement('span');
     this.svgTabHost = document.getElementById('svg-tab')!;
     this.textTabHost = document.getElementById('text-tab')!;
+    this.stationTabHost = document.getElementById('station-tab')!;
     this.statusText = document.getElementById('status-text')!;
     this.fileInput = document.getElementById('file-input') as HTMLInputElement;
 
@@ -218,6 +227,8 @@ export class App {
           // (saved best-effort — same auto-save as the Place panel)
           if (this.refs.active) this.refs.exit();
           this.gel.exit();
+          this.csv.exit();
+          this.plot.exit();
           if (!this.styleWrap.hidden) {
             this.stashText();
             void this.styleView.save().catch(() => {});
@@ -247,6 +258,24 @@ export class App {
         this.applyMode();
         this.writeSession(); // the gel image is the active file while shown
       },
+    });
+    this.csv = new CsvModule({
+      host,
+      status: (t) => this.setStatus(t),
+      onActiveChanged: () => {
+        this.applyMode();
+        this.writeSession(); // the csv is the active file while shown
+      },
+      onOpen: (p) => void this.openByPath(p), // 📈: plot.json → plot interface
+    });
+    this.plot = new PlotModule({
+      host,
+      status: (t) => this.setStatus(t),
+      onActiveChanged: () => {
+        this.applyMode();
+        this.writeSession(); // the plot spec is the active file while shown
+      },
+      onOpen: (p) => void this.openByPath(p), // ✎ → figure editor, ⤺ → grid
     });
     this.styleView = new StylePane({
       onSave: async (text) => {
@@ -290,7 +319,7 @@ export class App {
       fit: () => this.fit(),
       zoom: (factor) => {
         const { width, height } = this.stage.visibleSize;
-        this.viewport.zoomCenter(width, height, factor);
+        this.viewport.zoomStepCenter(width, height, factor);
       },
       setZoomPercent: (percent) => {
         const target = percent / 100;
@@ -527,11 +556,17 @@ export class App {
     const texts = this.textTabs.map((t) => (t.link instanceof ServerFileLink ? t.link.path : null));
     for (const p of [this.svgPath, this.refs.path, ...texts]) if (p) open.push(p);
     const mode = this.computeMode();
-    // the gel view has no tab — its image is only worth restoring while shown
+    // the gel/csv views have no tab — their file is only worth restoring while shown
     if (mode === 'gel') open.push(this.gel.path);
+    if (mode === 'csv') open.push(this.csv.path);
+    if (mode === 'plot') open.push(this.plot.path);
     const active =
       mode === 'gel'
         ? this.gel.path
+        : mode === 'csv'
+        ? this.csv.path
+        : mode === 'plot'
+        ? this.plot.path
         : mode === 'svg'
         ? this.svgPath
         : mode === 'refs'
@@ -559,6 +594,8 @@ export class App {
       this.styleWrap.hidden = true;
       this.refs.exit();
       this.gel.exit();
+      this.csv.exit();
+      this.plot.exit();
       this.docs.enter(name, text, link);
       return;
     }
@@ -570,6 +607,8 @@ export class App {
       if (this.docs.active) this.docs.exit();
       this.refs.exit();
       this.gel.exit();
+      this.csv.exit();
+      this.plot.exit();
       const t = this.registerTextTab(name, text, link);
       if (show) this.showTextTab(t);
       else if (this.textShown === t.key) {
@@ -584,6 +623,8 @@ export class App {
     if (this.docs.active) this.docs.exit();
     this.refs.exit();
     this.gel.exit();
+    this.csv.exit();
+    this.plot.exit();
     const result = this.doc.load(text, name);
     if (!result.ok) {
       this.setStatus(`Could not open ${name}: ${result.error}`);
@@ -608,8 +649,10 @@ export class App {
   }
 
   /** The editing context the toolbar follows (data-modes in index.html). */
-  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' | 'style' | 'gel' {
+  private computeMode(): 'empty' | 'svg' | 'doc' | 'refs' | 'style' | 'gel' | 'csv' | 'plot' {
     if (this.gel.active) return 'gel';
+    if (this.csv.active) return 'csv';
+    if (this.plot.active) return 'plot';
     if (!this.styleWrap.hidden) return 'style';
     if (this.refs.active) return 'refs';
     if (this.docs.active) return 'doc';
@@ -644,6 +687,7 @@ export class App {
     if (toolbar) toolbar.style.display = mode === 'empty' ? 'none' : 'flex';
     this.renderSvgTab();
     this.renderTextTabs();
+    this.renderStationTab();
   }
 
   /** The unified strip's figure tab: click switches back from doc mode,
@@ -725,6 +769,41 @@ export class App {
     }
   }
 
+  /** The strip's fourth host: the gel/csv/plot station you last stood in.
+   *  One tab, persistent across modes (that's the point — walk back after
+   *  moving to the figure or a doc); `.on` while that station is on screen. */
+  private renderStationTab(): void {
+    const host = this.stationTabHost;
+    host.replaceChildren();
+    host.hidden = !this.stationTab;
+    if (!this.stationTab) return;
+    const { path, label } = this.stationTab;
+    const shown = ['gel', 'csv', 'plot'].includes(this.computeMode());
+    const el = document.createElement('div');
+    el.className = 'doc-tab' + (shown ? ' on' : '');
+    el.title = `${path}\nclick to return to this station`;
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = label;
+    el.append(nm);
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '✕';
+    x.title = 'close this station';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (shown) this.closeFile(); // on screen: ✕ closes the view (and the tab)
+      else {
+        this.stationTab = null;
+        this.renderStationTab();
+      }
+    });
+    el.append(x);
+    el.addEventListener('click', () => void this.openByPath(path));
+    host.append(el);
+  }
+
   /** Add/refresh a text tab WITHOUT touching the view — the refs table and
    *  a .bib text tab are two views of one file, and opening the table must
    *  not steal the screen from whatever is on it. */
@@ -776,7 +855,9 @@ export class App {
     if (this.textShown !== t.key) this.stashText();
     this.textShown = t.key;
     this.textLink = t.link;
-    this.gel.exit(); // any tab click leaves the gel view (it has no tab)
+    this.gel.exit(); // any tab click leaves the gel/csv views (they have no tab)
+    this.csv.exit();
+    this.plot.exit();
     this.styleView.load(t.name, t.text);
     this.styleView.show();
     this.styleWrap.hidden = false;
@@ -826,6 +907,8 @@ export class App {
     if (this.docs.active) this.docs.exit();
     if (this.refs.active) this.refs.exit();
     this.gel.exit();
+    this.csv.exit();
+    this.plot.exit();
     this.styleWrap.hidden = true; // the text view yields, its tab stays open
     this.applyMode();
     this.overlay.drawSelection(this.selection, this.stage);
@@ -875,6 +958,8 @@ export class App {
   private openLibrary(path: string): void {
     this.styleWrap.hidden = true;
     this.gel.exit();
+    this.csv.exit();
+    this.plot.exit();
     void this.refs.openPicked(path);
     // the table and the raw text are two views of one file: the strip shows
     // the file either way, so the text tab comes along without stealing focus
@@ -886,6 +971,8 @@ export class App {
     if (!this.refs.active) {
       this.docs.exit();
       this.gel.exit();
+      this.csv.exit();
+      this.plot.exit();
       // refs draws over the canvas too, and the text pane is the topmost of the
       // three — leave it up and the library would open underneath it
       this.styleWrap.hidden = true;
@@ -905,11 +992,14 @@ export class App {
     this.docs.closeAll(); // "Closed" means the whole strip, not just the view
     this.refs.exit();
     this.gel.exit();
+    this.csv.exit();
+    this.plot.exit();
     this.styleWrap.hidden = true;
     this.styleView.clear();
     this.textTabs = [];
     this.textShown = null;
     this.textLink = null;
+    this.stationTab = null; // ✕ closes the whole strip, stations included
     this.setLink(null); // stops the FileWatcher
     this.doc.clear();
     this.stage.setDocument(null);
@@ -944,7 +1034,42 @@ export class App {
       this.styleWrap.hidden = true;
       this.docs.exit();
       this.refs.exit();
+      await this.csv.exit();
+      this.plot.exit();
       await this.gel.enter(p);
+      this.stationTab = { path: p, label: basename(p) };
+      this.applyMode();
+      return;
+    }
+    // a plot spec opens the plot interface (its csv is found beside it);
+    // it must be checked before the generic text path, which would show raw json
+    if (/\.plot\.json$/i.test(p)) {
+      this.styleWrap.hidden = true;
+      this.docs.exit();
+      this.refs.exit();
+      this.gel.exit();
+      this.csv.exit();
+      await this.plot.enter(p);
+      // the tab names the DATA (what you came here for); clicking reopens
+      // the plot interface itself, where the spec editing happens
+      this.stationTab = {
+        path: p,
+        label: this.plot.dataPath ? basename(this.plot.dataPath) : basename(p),
+      };
+      this.applyMode();
+      return;
+    }
+    // csv/tsv is the grid editor's turf: it edits the text file and nothing
+    // else — never the SVG/text path (a .csv would die "Not a valid XML/SVG
+    // file")
+    if (/\.(csv|tsv|tab)$/i.test(p)) {
+      this.styleWrap.hidden = true;
+      this.docs.exit();
+      this.refs.exit();
+      this.gel.exit();
+      await this.plot.exit(); // a pending spec write lands before anything reads it
+      await this.csv.enter(p);
+      this.stationTab = { path: p, label: basename(p) };
       this.applyMode();
       return;
     }
@@ -1129,11 +1254,11 @@ export class App {
     document.getElementById('btn-fit')!.addEventListener('click', () => this.fit());
     document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
       const { width, height } = this.stage.visibleSize;
-      this.viewport.zoomCenter(width, height, 1.25);
+      this.viewport.zoomStepCenter(width, height, 1.25);
     });
     document.getElementById('btn-zoom-out')!.addEventListener('click', () => {
       const { width, height } = this.stage.visibleSize;
-      this.viewport.zoomCenter(width, height, 1 / 1.25);
+      this.viewport.zoomStepCenter(width, height, 1 / 1.25);
     });
   }
 
@@ -1303,10 +1428,10 @@ export class App {
         this.togglePanel('edit-off');
       } else if (key === '+' || key === '=') {
         const { width, height } = this.stage.visibleSize;
-        this.viewport.zoomCenter(width, height, 1.25);
+        this.viewport.zoomStepCenter(width, height, 1.25);
       } else if (key === '-') {
         const { width, height } = this.stage.visibleSize;
-        this.viewport.zoomCenter(width, height, 1 / 1.25);
+        this.viewport.zoomStepCenter(width, height, 1 / 1.25);
       } else if (key === '0') {
         this.fit();
       }

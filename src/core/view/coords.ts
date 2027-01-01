@@ -51,6 +51,19 @@ export function clampScale(scale: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 }
 
+/**
+ * Target scale for one stepped zoom (− / + buttons, `zoom in|out`): a step
+ * that crosses 100 % lands on exactly 100 %. Multiplicative steps (×1.25)
+ * otherwise ride a ladder (fit 93 % → 116 %) that never contains 1 — the
+ * complaint this fixes. Continuous wheel zoom must NOT use this: snapping
+ * there feels sticky.
+ */
+export function zoomStep(scale: number, factor: number): number {
+  const next = clampScale(scale * factor);
+  if (scale !== 1 && (scale - 1) * (next - 1) <= 0) return 1; // crossed (or landed on) 1
+  return next;
+}
+
 /** Center the doc in the stage at `margin` fraction of the smaller fit ratio. */
 export function fitViewport(
   stageW: number,

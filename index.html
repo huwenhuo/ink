@@ -15,14 +15,14 @@
            actions right-aligned — nothing mode-dependent can shift the tabs -->
       <header id="toolbar">
         <span class="brand"><img class="brand-ico" src="/favicon.svg" alt="">Ink</span>
-        <button id="btn-files" type="button" data-modes="svg empty doc refs style gel" title="File panel (\)">📁</button>
+        <button id="btn-files" type="button" data-modes="svg empty doc refs style gel csv plot" title="File panel (\)">📁</button>
         <button id="btn-save" type="button" data-modes="svg doc style" title="Save (Ctrl+S)">Save</button>
-        <button id="btn-close" type="button" data-modes="svg doc refs style gel" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
+        <button id="btn-close" type="button" data-modes="svg doc refs style gel csv plot" title="Close the open file — back to the start screen; it won't reopen next session">✕</button>
         <!-- ¶ and 📚 are app-level entries, not tools of one file: they stay
              available while a .style/.bib text view is up, so opening a sheet
              doesn't look like it closed everything -->
-        <button id="btn-doc" type="button" data-modes="svg doc refs style gel" title="New markdown document (Nature-style, live PDF preview)">¶</button>
-        <button id="btn-refs" type="button" data-modes="svg doc refs style gel" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
+        <button id="btn-doc" type="button" data-modes="svg doc refs style gel csv plot" title="New markdown document (Nature-style, live PDF preview)">¶</button>
+        <button id="btn-refs" type="button" data-modes="svg doc refs style gel csv plot" title="Reference manager: library.bib, tags, DOI/PubMed import">📚</button>
         <!-- unified switcher: the open figure (App.renderSvgTab) + open markdown
              docs (DocModule.renderTabs); persistent across all editing modes -->
         <span id="svg-tab" class="doc-tabs"></span>
@@ -30,6 +30,9 @@
         <!-- a .style/.bib opened as a plain text file: its own tab, so the
              strip still says what is open (it is a view, not a document) -->
         <span id="text-tab" class="doc-tabs"></span>
+        <!-- the gel/csv/plot station you last stood in: its name survives
+             moving to the figure or a doc, and clicking it walks you back -->
+        <span id="station-tab" class="doc-tabs"></span>
         <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
       </header>
       <div id="workspace">
