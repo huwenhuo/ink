@@ -1261,6 +1261,24 @@ export class App {
       const { width, height } = this.stage.visibleSize;
       this.viewport.zoomStepCenter(width, height, 1 / 1.25);
     });
+    for (const id of ['btn-theme', 'start-theme']) {
+      document.getElementById(id)!.addEventListener('click', () =>
+        this.applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'),
+      );
+    }
+    this.applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'); // icons
+  }
+
+  /** ☀/🌙: html[data-theme] flips the token palette (app.css :root vs
+   *  [data-theme="light"]), remembered in localStorage. The icon previews
+   *  the theme the click will bring. */
+  private applyTheme(theme: 'light' | 'dark'): void {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('ink.theme', theme);
+    for (const el of document.querySelectorAll<HTMLButtonElement>('.theme-btn')) {
+      el.textContent = theme === 'light' ? '🌙' : '☀';
+      el.title = theme === 'light' ? 'switch to dark theme' : 'switch to light theme';
+    }
   }
 
   private wirePointer(): void {

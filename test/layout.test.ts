@@ -90,4 +90,32 @@ describe('app chrome layout', () => {
     expect(held).toBeGreaterThan(-1);
     expect(held).toBeLessThan(css.indexOf('#stage.panning'));
   });
+
+  it('defines every chrome token in both palettes', () => {
+    // the light theme is a second full token block, not a diff — a token
+    // defined only in :root silently keeps its dark value under light
+    const css = readFileSync(resolve(process.cwd(), 'styles/app.css'), 'utf8');
+    const block = (sel: string): Map<string, string> => {
+      const body = css.slice(css.indexOf(sel + ' {'), css.indexOf('}', css.indexOf(sel + ' {')));
+      const m = new Map<string, string>();
+      for (const [, name, val] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) m.set(name, val.trim());
+      return m;
+    };
+    const dark = block(':root');
+    const light = block('html[data-theme="light"]');
+    expect(dark.size).toBeGreaterThan(30);
+    expect([...light.keys()].sort()).toEqual([...dark.keys()].sort());
+    // every var(--x) used anywhere in the file must exist in :root
+    const cssNoDefs = css.replace(/:root\s*\{[^}]*\}/, '').replace(/html\[data-theme="light"\]\s*\{[^}]*\}/, '');
+    for (const [, name] of cssNoDefs.matchAll(/var\((--[\w-]+)/g)) {
+      expect(dark.has(name), `token ${name} used but not defined in :root`).toBe(true);
+    }
+    // no raw dark hex survived the tokenization (whitelist: the document
+    // page is white, slides backdrop dark, update-bar amber, accents)
+    const allowed = new Set(['#fff', '#ffffff', '#000', '#0a0b0d', '#4c8dff', '#ff5a3c', '#e06c75', '#a33', '#8a1c1c', '#2f5d3f', '#2f5f8f', '#3d76ad', '#7f98b8', '#4a9eff', '#fff0f0', '#3a2f1b', '#f0d9a8', '#8a6d2f']);
+    for (const m of cssNoDefs.matchAll(/#[0-9a-fA-F]{3,6}\b/g)) {
+      const hex = m[0].toLowerCase();
+      expect(allowed.has(hex), `raw ${hex} left in app.css`).toBe(true);
+    }
+  });
 });

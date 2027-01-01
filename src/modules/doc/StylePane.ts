@@ -25,14 +25,14 @@ import { parseStyle, type StyleRule } from '../../../plugins/ink-style';
 import { CHEATSHEET, styleComplete, styleLinter } from './styleHints';
 
 const paneTheme = EditorView.theme({
-  '&': { color: '#d7dae0', backgroundColor: 'transparent', height: '100%', fontSize: '12px' },
+  '&': { color: 'var(--chrome-fg)', backgroundColor: 'transparent', height: '100%', fontSize: '12px' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-content': { fontFamily: 'ui-monospace, monospace', caretColor: '#fff', padding: '4px 0' },
-  '.cm-gutters': { backgroundColor: 'transparent', color: '#5b626b', border: 'none' },
+  '.cm-content': { fontFamily: 'ui-monospace, monospace', caretColor: 'var(--fg-bright)', padding: '4px 0' },
+  '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--fg-dim)', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 10px' },
-  '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
-  '.cm-activeLineGutter': { backgroundColor: 'rgba(255,255,255,0.05)', color: '#9aa1ab' },
-  '.ink-rule-on': { backgroundColor: 'rgba(217,124,52,0.20)', boxShadow: 'inset 2px 0 0 #d97c34' },
+  '.cm-activeLine': { backgroundColor: 'var(--hover-soft)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--hover-soft)', color: 'var(--fg-mid3)' },
+  '.ink-rule-on': { backgroundColor: 'rgba(217,124,52,0.20)', boxShadow: 'inset 2px 0 0 var(--accent2)' },
 });
 
 /** Which stylesheet rules govern the source line under the caret,

@@ -8,6 +8,13 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles/app.css" />
+    <script>
+      // theme before first paint (no dark flash on a light setting):
+      // saved choice wins, else the OS preference; ☀/🌙 toggles + remembers
+      document.documentElement.dataset.theme =
+        localStorage.getItem('ink.theme') ||
+        (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    </script>
   </head>
   <body>
     <div id="app">
@@ -33,6 +40,7 @@
         <!-- the gel/csv/plot station you last stood in: its name survives
              moving to the figure or a doc, and clicking it walks you back -->
         <span id="station-tab" class="doc-tabs"></span>
+        <button id="btn-theme" type="button" class="theme-btn" title="theme">☀</button>
         <input id="file-input" type="file" accept=".svg,image/svg+xml" hidden />
       </header>
       <div id="workspace">
@@ -66,6 +74,7 @@
             <aside id="tree-panel"></aside>
             <main id="stage-host">
               <div id="empty-hint">
+                <button id="start-theme" type="button" class="theme-btn start-theme-btn" title="theme">☀</button>
                 <div class="start-card">
                   <div class="start-logo">Ink<span>.</span></div>
                   <p class="start-sub">Figures · Documents · Slides · References</p>
