@@ -237,3 +237,36 @@ Everything below runs in the browser; compile happens server-side.
     file's folder first, then the inkwell folder, so `:o il4/x.md` works
     from anywhere. Tab completes the arg (dirs descend, files land);
     Tab on a bare `:o` lists the base folder.
+35. **Page gestures (P2a)** — both preview views, same bar (＋ ↑ ↓ ⌫):
+    - **Edit view**: click into any paragraph box → the bar floats at its
+      top-right. This is the "each paragraph is a text box" view.
+    - **Page view**: click any paragraph → it rings, the bar appears.
+    `⌫` deletes the block, `↑` `↓` swap it with the neighbor, `＋` opens a
+    new empty paragraph after it (caret goes to the source — type there;
+    the box appears after the next Render). Delete and move save the md
+    and re-render by themselves — the page comes back showing the edit;
+    Ctrl+Z in the source undoes either. Works on figure blocks too (they
+    move as their `![](…)` line). The Page view refuses gestures while the
+    buffer is dirty — Render first (the Edit view never needs this: its
+    boxes are rendered from the live buffer). Swaps refuse when the
+    neighbor isn't a clean block (frontmatter stays on top).
+36. **Type on the page (P2b)** — Page view, **double-click** a paragraph:
+    a paper-white textarea opens over it holding that block's **markdown**
+    (refs, bold markers, everything — it edits the source, not the
+    rendering). Edit, then **blur or Ctrl+Enter commits**: one undoable
+    splice into the source, save, re-render — the page comes back with the
+    reflowed text. **Escape abandons** without writing. Clearing all text
+    and committing deletes the paragraph. Figures don't open the editor
+    (click still opens the file). If you typed in the source while the
+    textarea was open, the commit refuses — nothing is written blindly.
+37. **Drag a figure (P3)** — Page view, **drag** a figure (cursor turns to
+    a grab hand over it): it fades, and an accent line snaps to the block
+    edge nearest your pointer. Release → the figure's `![](…)` line moves
+    to that spot in the md (one undoable splice), saves, re-renders.
+    Honest semantics: the drag moves the figure's **anchor** — where its
+    markdown sits — and the float solver then decides where it lands on
+    the page (a `placement: right` figure may still float up or down; the
+    re-render confirms, it doesn't promise your drop pixel). Corner/slot
+    placement stays in the Place panel (it writes the `.style` `at:`
+    rule). Dropping back beside its own spot does nothing. Click (no
+    drag) still opens the file; a drag never opens it.

@@ -13,7 +13,9 @@ import {
 import { styleTemplate } from '../../core/doc/templates';
 import { CitePanel } from '../cite/CitePanel';
 import { CodeEditor } from '../../ui/CodeEditor';
-import { PagePreview, type PageImgData, type ParaData } from './PagePreview';
+import { PagePreview, type PageAction, type PageImgData, type ParaData } from './PagePreview';
+import { addAfterSplice, deleteSplice, moveSplice, relocateSplices, type Splice } from './pageEdit';
+import { buildGestureBar } from './gestureBar';
 import { HtmlEdit, type RenderOpts, type SurfaceBlock } from '../../surface';
 import { makeSplitter } from '../../ui/splitter';
 import { StylePane, selectorsForLine } from './StylePane';
@@ -138,6 +140,9 @@ export class DocModule {
   private iframe: HTMLIFrameElement;
   private pageView: PagePreview;
   private htmlEdit: HtmlEdit;
+  /** P2a gesture bar for the Edit view (the Page view has its own) */
+  private editBar!: HTMLDivElement;
+  private editBarI = -1;
   private viewSeg: HTMLDivElement;
   /** which preview surface is showing: page images | native PDF | editable HTML */
   private view: 'pages' | 'pdf' | 'edit' = loadView();
@@ -318,7 +323,13 @@ export class DocModule {
     prev.className = 'doc-prev';
     this.iframe = document.createElement('iframe');
     this.iframe.className = 'doc-pdf';
-    this.pageView = new PagePreview((p) => this.pickPara(p));
+    this.pageView = new PagePreview(
+      (p) => this.pickPara(p),
+      (a, p) => this.pageAction(a, p),
+      (p) => this.guardedText(p),
+      (p, text) => this.commitPara(p, text),
+      (fig, target, side) => this.relocateFigure(fig, target, side),
+    );
     this.htmlEdit = new HtmlEdit({
       // a content edit from the surface: splice the .md buffer (the .style
       // has its own owner, the Style pane — the two never mix)
@@ -340,10 +351,12 @@ export class DocModule {
       // is also the drift guard: the surface declares HtmlStyle locally, so
       // renaming or retyping a mirrored field in parseStyle fails tsc here.
       style: () => parseStyle(this.stylePane.current),
-      // caret in a paragraph → show its markdown, like Page's click-to-jump
+      // caret in a paragraph → show its markdown, like Page's click-to-jump,
+      // and offer the structural gestures on it (P2a, Edit-view flavor)
       onBlockFocus: (i) => {
         const r = this.htmlEdit.blockRange(i);
         if (r) this.editor.selectRange(r.start, r.end);
+        this.showEditBar(i);
       },
       // deliberate friction: while a page-edit is in flight the source pane
       // is read-only and dimmed — commit (click away) before writing there.
@@ -391,6 +404,7 @@ export class DocModule {
     this.pendingBox = document.createElement('div');
     this.pendingBox.className = 'pv-pending';
     this.pendingBox.hidden = true;
+    this.editBar = buildGestureBar((a) => this.editBlockAction(a), true);
     prev.append(
       this.iframe,
       this.pageView.element,
@@ -399,7 +413,17 @@ export class DocModule {
       this.fitBox,
       this.pendingBox,
       this.viewSeg,
+      this.editBar,
     );
+    // focus leaving the surface (source editor, elsewhere) retires the bar —
+    // deferred so a bar-button click (which blurs the block first) can
+    // answer "is the new focus one of mine?" before deciding
+    this.htmlEdit.element.addEventListener('focusout', () => {
+      setTimeout(() => {
+        const ae = document.activeElement;
+        if (!this.htmlEdit.element.contains(ae) && !this.editBar.contains(ae)) this.hideEditBar();
+      }, 0);
+    });
 
     const split = document.createElement('div');
     // drag the Contents panel's right edge to any width (persisted)
@@ -1457,6 +1481,7 @@ time (relative to this doc; never edited on disk).
   private async savePageEdit(): Promise<void> {
     const a = document.activeElement as HTMLElement | null;
     if (a && this.htmlEdit.element.contains(a)) a.blur();
+    this.hideEditBar();
     this.editLocked = false;
     if (this.dirty) await this.save();
     this.pagePending = false;
@@ -1468,6 +1493,7 @@ time (relative to this doc; never edited on disk).
    *  buffer, or recompile for Page/PDF (which refreshes both). */
   private refreshPreview(): void {
     if (this.view === 'edit') {
+      this.hideEditBar(); // the boxes are about to be rebuilt
       this.htmlEdit.render(this.editor.value, this.editBlocks(this.editor.value), this.editOpts());
       this.segBtn('edit')?.classList.remove('stale');
     } else {
@@ -1598,6 +1624,7 @@ time (relative to this doc; never edited on disk).
   /** Pick a preview surface; Edit re-renders the HTML page from the buffer. */
   private setView(v: 'pages' | 'pdf' | 'edit'): void {
     this.view = v;
+    this.hideEditBar();
     localStorage.setItem('ink.doc.view', v);
     // switching into a view is an explicit look — render fresh, drop the pulse
     if (v === 'edit') {
@@ -1706,6 +1733,189 @@ time (relative to this doc; never edited on disk).
       return;
     }
     this.editor.selectRange(a.start, a.end);
+  }
+
+  /** P2a: the page view's gesture bar. Each action is ONE byte splice on
+   *  the buffer (so editor undo restores it), applied only against text
+   *  that provably matches the compiled page — the same double guard
+   *  pickPara uses. Structural edits then save+re-render (the Place
+   *  panel's precedent): the page confirms the edit, the md stays truth. */
+  private pageAction(act: PageAction, p: ParaData): void {
+    if (this.dirty) {
+      this.deps.status('buffer changed since the last Render — click Render, then try again');
+      this.renderBtn?.classList.add('stale');
+      return;
+    }
+    const text = this.editor.value;
+    const anchors = listAnchors(text);
+    const a = anchors[p.i];
+    if (!a || a.start !== p.start || a.end !== p.end) {
+      this.deps.status('this block no longer matches the compiled page — Render to refresh');
+      return;
+    }
+    let sp: Splice;
+    if (act === 'add') {
+      sp = addAfterSplice(p);
+    } else if (act === 'del') {
+      sp = deleteSplice(text, p);
+    } else {
+      const idx = anchors.findIndex((x) => x.start === p.start);
+      const nb = act === 'up' ? anchors[idx - 1] : anchors[idx + 1];
+      if (!nb) {
+        this.deps.status(act === 'up' ? 'already the first block' : 'already the last block');
+        return;
+      }
+      const mv = moveSplice(text, p, nb, act === 'up' ? -1 : 1);
+      if (!mv) {
+        this.deps.status('neighbor is not a swappable block (a list or table sits between)');
+        return;
+      }
+      sp = mv;
+    }
+    this.editor.applySplice(sp.from, sp.to, sp.insert, sp.sel);
+    this.pageView.clearSel();
+    if (act === 'add') {
+      // an empty paragraph is invisible in md — caret in the source, no
+      // pointless save/render until there is something to render
+      this.editor.focus();
+      this.deps.status('new paragraph after this block — type it in the source');
+      return;
+    }
+    void this.save(); // save() recompiles: the page comes back showing the edit
+  }
+
+  /** P2b gate for the page textarea: the block's md text, but only when
+   *  the buffer is clean AND still matches the compiled page (the same
+   *  double check pickPara/pageAction use). null = refused, status says why. */
+  private guardedText(p: ParaData): string | null {
+    if (this.dirty) {
+      this.deps.status('buffer changed since the last Render — click Render, then try again');
+      this.renderBtn?.classList.add('stale');
+      return null;
+    }
+    const text = this.editor.value;
+    const a = listAnchors(text)[p.i];
+    if (!a || a.start !== p.start || a.end !== p.end) {
+      this.deps.status('this block no longer matches the compiled page — Render to refresh');
+      return null;
+    }
+    return text.slice(p.start, p.end);
+  }
+
+  /** P2b commit: the textarea's text replaces the block's bytes — one
+   *  undoable splice, then save (which recompiles and rebuilds the page).
+   *  Refused if the source was typed into while the textarea was open. */
+  private commitPara(p: ParaData, text: string): void {
+    if (this.dirty) {
+      this.deps.status('source changed while editing on the page — nothing was written');
+      return;
+    }
+    const v = this.editor.value;
+    if (v.slice(p.start, p.end) === text) return;
+    this.editor.applySplice(p.start, p.end, text, p.start + text.length);
+    void this.save();
+  }
+
+  /** P3: the figure was dropped at a block edge — relocate its md block
+   *  (delete + insert, one undo entry), save, re-render. Where it LANDS on
+   *  the page is the float solver's call; the drag moved its anchor, the
+   *  re-render confirms the result. Corner placement lives in the Place
+   *  panel (.style `at:` slots), not here. */
+  private relocateFigure(fig: ParaData, target: ParaData, side: 'before' | 'after'): void {
+    if (this.dirty) {
+      this.deps.status('buffer changed since the last Render — click Render, then try again');
+      this.renderBtn?.classList.add('stale');
+      return;
+    }
+    const text = this.editor.value;
+    const anchors = listAnchors(text);
+    const fa = anchors[fig.i];
+    const ta = anchors[target.i];
+    if (!fa || fa.start !== fig.start || fa.end !== fig.end || !ta || ta.start !== target.start) {
+      this.deps.status('page is stale — Render to refresh, then drag again');
+      return;
+    }
+    const fi = anchors.findIndex((a) => a.start === fig.start);
+    const already =
+      side === 'before'
+        ? anchors[fi + 1]?.start === target.start
+        : fi > 0 && anchors[fi - 1]?.start === target.start;
+    if (already) return; // dropped back where it was — no churn, no save
+    this.editor.applySplices(relocateSplices(text, fig, target, side));
+    void this.save();
+  }
+
+  /** Anchor the Edit view's gesture bar to block i's box. */
+  private showEditBar(i: number): void {
+    const el = this.htmlEdit.element.querySelector<HTMLElement>(`.he-block[data-i="${i}"]`);
+    if (!el) {
+      this.hideEditBar();
+      return;
+    }
+    const br = el.getBoundingClientRect();
+    const pr = this.prevEl.getBoundingClientRect();
+    this.editBarI = i;
+    this.editBar.style.left = `${br.right - pr.left}px`;
+    const top = br.top - pr.top;
+    if (top < 10) {
+      this.editBar.style.top = `${br.bottom - pr.top + 2}px`;
+      this.editBar.style.transform = 'translateX(-100%)';
+    } else {
+      this.editBar.style.top = `${top}px`;
+      this.editBar.style.transform = 'translateX(-100%) translateY(-110%)';
+    }
+    this.editBar.hidden = false;
+  }
+
+  private hideEditBar(): void {
+    this.editBarI = -1;
+    this.editBar.hidden = true;
+  }
+
+  /** P2a on the Edit view: same byte splices as the Page view, but no
+   *  staleness guard is needed — the blocks are rendered from the live
+   *  buffer, so their ranges are the buffer's ranges. A pending inline
+   *  edit commits first (the bar buttons blur on purpose, see gestureBar). */
+  private editBlockAction(act: PageAction): void {
+    const i = this.editBarI;
+    if (i < 0) return;
+    const r = this.htmlEdit.blockRange(i);
+    if (!r) {
+      this.hideEditBar();
+      return;
+    }
+    const text = this.editor.value;
+    let sp: Splice;
+    if (act === 'add') {
+      sp = addAfterSplice(r);
+    } else if (act === 'del') {
+      sp = deleteSplice(text, r);
+    } else {
+      const nb = this.htmlEdit.blockRange(act === 'up' ? i - 1 : i + 1);
+      if (!nb) {
+        this.deps.status(act === 'up' ? 'already the first block' : 'already the last block');
+        return;
+      }
+      if (act === 'up' && nb.start === 0 && text.startsWith('---')) {
+        this.deps.status('the frontmatter stays on top');
+        return;
+      }
+      const mv = moveSplice(text, r, nb, act === 'up' ? -1 : 1);
+      if (!mv) {
+        this.deps.status('neighbor is not a swappable block');
+        return;
+      }
+      sp = mv;
+    }
+    this.editor.applySplice(sp.from, sp.to, sp.insert, sp.sel);
+    this.hideEditBar();
+    if (act === 'add') {
+      this.editor.focus();
+      this.deps.status('new paragraph after this block — type it in the source');
+      return;
+    }
+    this.refreshPreview(); // the boxes re-render from the buffer right away
+    void this.save(); // and the compiled page follows
   }
 
   private setLink(link: FileLink | null): void {

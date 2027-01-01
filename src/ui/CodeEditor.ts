@@ -685,6 +685,26 @@ export class CodeEditor {
     return true;
   }
 
+  /** One replace + caret, as a single undo entry (the page view's
+   *  structural gestures: delete/move/add land here as byte splices). */
+  applySplice(from: number, to: number, insert: string, sel: number): void {
+    this.view.dispatch({
+      changes: { from, to, insert },
+      selection: { anchor: sel },
+      effects: EditorView.scrollIntoView(Math.min(sel, from), { y: 'center' }),
+      userEvent: 'input',
+    });
+  }
+
+  /** Several non-overlapping splices (all in original coordinates) as ONE
+   *  undo entry — the figure drag deletes the block and re-inserts it. */
+  applySplices(changes: { from: number; to: number; insert: string }[]): void {
+    this.view.dispatch({
+      changes: [...changes].sort((a, b) => a.from - b.from),
+      userEvent: 'input',
+    });
+  }
+
   selectRange(from: number, to: number): void {
     this.view.dispatch({
       selection: { anchor: from, head: to },
