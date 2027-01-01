@@ -7,7 +7,10 @@ the export: restyle every title placeholder and title-case its runs with the
 same small-word rules. Mutates the file in place; safe to re-run (title case
 is idempotent, styles are set not merged).
 
-Usage: pptx_style.py <deck.pptx> [font]
+Usage: pptx_style.py <deck.pptx> [font] [no-titlecase]
+
+`no-titlecase` keeps the author's capitalization (the deck's frontmatter
+said `title-case: off`); the restyle still runs.
 """
 import sys
 
@@ -47,7 +50,7 @@ def titlecase_run(text, cap_next):
     return ' '.join(out), cap_next
 
 
-def main(path, font=FONT):
+def main(path, font=FONT, titlecase_on=True):
     prs = Presentation(path)
     n = 0
     for slide in prs.slides:
@@ -57,7 +60,8 @@ def main(path, font=FONT):
         cap_next = True
         for para in title.text_frame.paragraphs:
             for run in para.runs:
-                run.text, cap_next = titlecase_run(run.text, cap_next)
+                if titlecase_on:
+                    run.text, cap_next = titlecase_run(run.text, cap_next)
                 f = run.font
                 f.name, f.size, f.bold = font, Pt(SIZE_PT), True
                 f.color.rgb = FILL
@@ -67,4 +71,6 @@ def main(path, font=FONT):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], *sys.argv[2:])
+    args = sys.argv[1:]
+    fonts = [a for a in args[1:] if a != 'no-titlecase']
+    main(args[0], fonts[0] if fonts else FONT, 'no-titlecase' not in args[1:])

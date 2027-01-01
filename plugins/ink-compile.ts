@@ -200,6 +200,11 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
         .join(';');
       if (layout) figEnv.INK_FIG_LAYOUT = layout;
     }
+    // `title-case: off` (slides): keep the author's capitalization in slide
+    // titles. Both halves of the export check this: the typst head re-issues
+    // the preset's title show rule without titlecase(), and pptx_style.py
+    // skips its title-casing pass.
+    const titleCaseOff = /^(off|no|false)$/i.test(frontmatterValue(mdText, 'title-case'));
 
     // 1. markdown -> typst/docx/pptx (citeproc resolves [@keys] against the
     //    frontmatter bibliography; cwd=docDir so relative bib/figure paths
@@ -229,7 +234,9 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
       // the typst preset only styles the PDF path, so restyle the pptx too
       if (to === 'pptx') {
         try {
-          await run(pythonBin(), [join(process.cwd(), 'scripts', 'pptx_style.py'), outOffice], {
+          const styleArgs = [join(process.cwd(), 'scripts', 'pptx_style.py'), outOffice];
+          if (titleCaseOff) styleArgs.push('no-titlecase');
+          await run(pythonBin(), styleArgs, {
             cwd: docDir,
             timeout: 30000,
           });
@@ -284,6 +291,13 @@ async function doCompile(path: string, mdText: string, to: DocTarget, final: boo
         if (existsSync(prelude)) head += (await readFile(prelude, 'utf8')) + '\n';
         // @fig:x references render as "Figure 1" (typst supplement)
         head += '#set figure(supplement: [Figure])\n';
+        // `title-case: off`: the preset title-cases slide titles inside its
+        // show rule, and show-rule bodies capture definition-time scope — so
+        // switching it off means re-issuing that rule without titlecase(),
+        // right after the preset (the stylesheet's rules still win over both)
+        if (style === 'slides' && titleCaseOff) {
+          head += '#show heading.where(level: 1): it => { pagebreak(weak: true); align(top + left, it.body); v(0.8em) }\n';
+        }
       }
       // typst refuses @sec refs on unnumbered headings; opt in to numbering
       // only when the document actually references a section
