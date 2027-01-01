@@ -1050,10 +1050,11 @@ export class App {
       this.gel.exit();
       this.csv.exit();
       await this.plot.enter(p);
-      // the tab names the DATA (what you came here for); clicking reopens
-      // the plot interface itself, where the spec editing happens
+      // the tab names the DATA and clicking opens what the name says — the
+      // grid; the plot interface is one 📈 away (falls back to the spec if
+      // no csv sits beside it)
       this.stationTab = {
-        path: p,
+        path: this.plot.dataPath || p,
         label: this.plot.dataPath ? basename(this.plot.dataPath) : basename(p),
       };
       this.applyMode();

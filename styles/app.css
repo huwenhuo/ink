@@ -867,13 +867,19 @@ select.csv-sel:hover { border-color: #4a5058; }
 .doc-tab.on { background: #2e3238; color: #e6e8ec; border-color: #4a505a; }
 #app[data-mode="svg"] #svg-tab .doc-tab.on,
 #app[data-mode="doc"] #doc-tabs .doc-tab.on,
-#app[data-mode="style"] #text-tab .doc-tab.on {
+#app[data-mode="style"] #text-tab .doc-tab.on,
+#app[data-mode="gel"] #station-tab .doc-tab.on,
+#app[data-mode="csv"] #station-tab .doc-tab.on,
+#app[data-mode="plot"] #station-tab .doc-tab.on {
   background: #33383f; color: #ffffff; border-color: #d97c34;
   box-shadow: 0 0 0 1px rgba(217, 124, 52, 0.25);
 }
 #app[data-mode="svg"] #svg-tab .doc-tab.on:hover,
 #app[data-mode="doc"] #doc-tabs .doc-tab.on:hover,
-#app[data-mode="style"] #text-tab .doc-tab.on:hover { background: #3a4048; }
+#app[data-mode="style"] #text-tab .doc-tab.on:hover,
+#app[data-mode="gel"] #station-tab .doc-tab.on:hover,
+#app[data-mode="csv"] #station-tab .doc-tab.on:hover,
+#app[data-mode="plot"] #station-tab .doc-tab.on:hover { background: #3a4048; }
 .doc-tab .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-tab .dot { color: #d97c34; font-size: 9px; }
 .doc-tab .x {
