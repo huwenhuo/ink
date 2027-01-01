@@ -1550,3 +1550,58 @@ deferred).
 
 Next: browser-test checklist #31–32; ggplot2 backend rung; box/violin;
 wide→long pivot helper; commit+push when the user says go.
+
+# 2027-01-01 – Readable chrome + the slides house style becomes a .style knob
+
+What was done (continues 2026-12-31; light theme tokens shipped there):
+
+- Readability round for the user's eyes: light palette went WARM paper
+  (chrome #f6f4ee, ink #33302a, canvas #d3cfc4 — the pure-white chrome read
+  "tiny whiter" next to Claude), chrome font is now
+  `"Segoe UI Variable Text", "Segoe UI", system-ui` (user picked it from a
+  shortlist: the previous stack rendered thinner strokes at the same px),
+  and every chrome size went +1 px (base 14). layout.test.ts's token test
+  keeps both palettes in lockstep.
+- Slides customization (user: "slide title is processed very well … but
+  people might like other way"): the mechanism already existed (slides
+  preset uses `show heading: set text` so a stylesheet's `heading.level-1`
+  block wins), what was missing was discoverability and two baked knobs.
+  - `styleTemplate(stem, kind)` (templates.ts) gains a slides variant:
+    every knob as a COMMENTED rule (heading.level-1/2, text, caption), so
+    an untouched file compiles identically and uncommenting one line is the
+    whole story. newDocNamed passes `kind`.
+  - `title-case: off` frontmatter (slides): the preset title-cases inside
+    its show rule, and show-rule bodies capture definition-time scope, so
+    the switch re-issues that rule without titlecase() right after the
+    preset in the ink-compile head; pptx_style.py takes a `no-titlecase`
+    arg for the export half. Slides md template hints both.
+- Smoke (route, real server): deck with `title-case: off` +
+  `heading.level-1 { size: 30pt; color: #0F62FE }` → PDF span
+  'effects of IL-2 on T cells' size=30 color=#0F62FE; same deck without
+  the switch → 'Effects of IL-2 on T Cells' (preset titlecase intact);
+  pptx slide title run keeps the author's case. 297 tests pass.
+- Gotcha found: /ink-api/compile compiles the POST BODY (the editor
+  buffer), not the file on disk — a curl smoke with an empty body gets a
+  blank A4 PDF, which looks exactly like "the slides preset never applied".
+  Send `--data-binary @file`.
+- vim ex line in every editor pane (user: "does :w save file in the
+  codemirror?" → it didn't; now it does). Built on the engine's
+  host-defined commands: `Vim.defineEx` once, per-pane dispatch through
+  WeakMaps keyed on the CM5 wrapper (`registerExHost` in CodeEditor.ts).
+  `:w` save · `:q` close tab (dirty prompt rides along) · `:wq` awaits the
+  save before quitting · `:open <path>` + `:o` — the engine's command
+  matcher only hits exact registered keys, so the abbreviation needs its
+  own defineEx. Tab completion: the ex prompt is an `<input>` inside the
+  editor element, so a capture-phase keydown on the pane claims Tab
+  (`attachExTab`); `:open` args complete via /ink-api/ls, longest-common-
+  prefix, dirs with trailing /. `~` expands by deriving /home/<netid> from
+  the roots list. Relative args resolve against TWO bases — the open
+  file's folder, then inkwell (stat-probe, first hit wins) — because
+  `:o il4/x.md` from inside il4 used to become il4/il4/x.md.
+- Verified live: stat probes (doubled path → 500, inkwell path → 200),
+  served bundle carries the new code, user confirmed `:open il4/journalclub-<Tab>`
+  completes and opens from the deck. 297 tests pass, tsc clean.
+  Checklist #34 added.
+
+Next: user browser-checks checklist #33 + #34 + the warm theme; ggplot2
+backend rung; box/violin; maybe `:x`/`:e` aliases if asked.

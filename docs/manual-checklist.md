@@ -222,3 +222,18 @@ Everything below runs in the browser; compile happens server-side.
     never run two plot.py processes on one csv — the server queues renders
     per csv. The grid needs no lock: a raced outside edit reloads the grid
     and the plot interface re-renders from disk (watchers self-heal).
+33. **Slides house style is yours to change** — new deck (¶ → slides):
+    the created `x.style` lists the slide knobs as commented rules
+    (`heading.level-1 { size: 28pt; color: #0F62FE; font: "Yale 2024" }`,
+    `text`, `caption`). Uncomment one → the preview title changes size and
+    color; the md frontmatter also takes `title-case: off` to keep your own
+    capitalization in slide titles (the PPTX export keeps it too — export
+    and check the title in PowerPoint). Delete the rules → back to the
+    Yale house style.
+34. **vim ex line** — in any editor pane (doc source, .style, text tab),
+    NORMAL-mode `:`: `:w` saves (status shows the write), `:q` closes the
+    tab (asks first when dirty), `:wq` saves-then-closes. `:open <path>`
+    opens a file: absolute, `~/…`, or relative — relative tries the open
+    file's folder first, then the inkwell folder, so `:o il4/x.md` works
+    from anywhere. Tab completes the arg (dirs descend, files land);
+    Tab on a bare `:o` lists the base folder.

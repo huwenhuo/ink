@@ -21,11 +21,12 @@ import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@cod
 import { autocompletion } from '@codemirror/autocomplete';
 import { lintGutter } from '@codemirror/lint';
 import { getCM, vim } from '@replit/codemirror-vim';
+import { attachExTab, registerExHost } from '../../ui/CodeEditor';
 import { parseStyle, type StyleRule } from '../../../plugins/ink-style';
 import { CHEATSHEET, styleComplete, styleLinter } from './styleHints';
 
 const paneTheme = EditorView.theme({
-  '&': { color: 'var(--chrome-fg)', backgroundColor: 'transparent', height: '100%', fontSize: '12px' },
+  '&': { color: 'var(--chrome-fg)', backgroundColor: 'transparent', height: '100%', fontSize: '13px' },
   '&.cm-focused': { outline: 'none' },
   '.cm-content': { fontFamily: 'ui-monospace, monospace', caretColor: 'var(--fg-bright)', padding: '4px 0' },
   '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--fg-dim)', border: 'none' },
@@ -79,6 +80,12 @@ export interface StylePaneDeps {
   onMode?: (m: 'NORMAL' | 'INSERT' | 'VISUAL') => void;
   /** "Table" on a `.bib`: show the same file in the reference manager. */
   onOpenTable?: () => void;
+  /** `:q` on a text tab: put that file away (the tab's ✕ path). */
+  onQuit?: () => void;
+  /** `:open <arg>` from the ex line (App resolves relative paths + opens) */
+  openEx?: (arg: string) => void;
+  /** Tab completion for the `:open` arg */
+  completeEx?: (arg: string) => Promise<string | null>;
 }
 
 export class StylePane {
@@ -165,7 +172,9 @@ export class StylePane {
             },
           ]),
           EditorView.updateListener.of((u) => {
-            const vimState = getCM(u.view)?.state?.vim as
+            const cm5 = getCM(u.view);
+            registerExHost(cm5 as unknown as object | undefined, () => this.save(), () => this.deps.onQuit?.(), (a) => this.deps.openEx?.(a));
+            const vimState = cm5?.state?.vim as
               | { insertMode?: boolean; visualMode?: boolean }
               | undefined;
             if (vimState && this.deps.onMode) {
@@ -180,6 +189,10 @@ export class StylePane {
         ],
       }),
     });
+    // `:w`/`:q` from the start (the updateListener re-binds in case the
+    // CM wrapper attaches late)
+    registerExHost(getCM(this.view) as unknown as object | undefined, () => this.save(), () => this.deps.onQuit?.(), (a) => this.deps.openEx?.(a));
+    attachExTab(this.element, () => (a) => this.deps.completeEx?.(a) ?? Promise.resolve(null));
     this.element.append(this.head, help, this.view.dom);
   }
 

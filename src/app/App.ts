@@ -7,6 +7,8 @@
 import { DocumentModel } from '../core/doc/DocumentModel';
 import {
   apiActiveBib,
+  apiInkwell,
+  apiRoots,
   apiUrl,
   FsaFileLink,
   FileWatcher,
@@ -219,6 +221,8 @@ export class App {
       host,
       tabHost: document.getElementById('doc-tabs')!,
       openPath: (path) => void this.openByPath(path),
+      openEx: (arg) => this.openExPath(arg),
+      completeEx: (arg) => this.completeExPath(arg),
       status: (t) => this.setStatus(t),
       onActiveChanged: (active) => {
         if (active) {
@@ -294,6 +298,10 @@ export class App {
       onOpenTable: () => {
         if (this.textPath && /\.bib$/i.test(this.textPath)) this.openLibrary(this.textPath);
       },
+      // `:q` on a text tab: the tab's ✕ (prompts if dirty)
+      onQuit: () => this.closeText(),
+      openEx: (arg) => this.openExPath(arg),
+      completeEx: (arg) => this.completeExPath(arg),
     });
     this.styleWrap = document.createElement('div');
     this.styleWrap.className = 'style-view';
@@ -1020,6 +1028,84 @@ export class App {
     }
     this.setStatus('Closed');
     this.applyMode();
+  }
+
+  /** Base dir for `:open` args typed in an editor: the open file's folder. */
+  private exBaseDir(): string {
+    const p =
+      this.docs.activePath ??
+      this.textPath ??
+      (this.link instanceof ServerFileLink ? this.link.path : '');
+    return p ? p.replace(/\/[^/]*$/, '') : '';
+  }
+
+  /** `~/x` → `/home/<netid>/x`. The browser cannot know the server's home,
+   *  but the roots do: any root under /home names it. */
+  private async expandHome(p: string): Promise<string> {
+    if (!p.startsWith('~')) return p;
+    const roots = await apiRoots().catch(() => [] as string[]);
+    const home = roots.map((r) => /^\/home\/[^/]+/.exec(r)?.[0]).find(Boolean);
+    return home ? home + p.slice(1) : p;
+  }
+
+  /** Candidate bases for a relative `:open` arg, in order: the open file's
+   *  folder (a bare name next door), then the app's folder — inkwell, the
+   *  closest thing Ink has to a cwd, so `il4/x.md` works from anywhere. */
+  private async exBases(): Promise<string[]> {
+    const here = this.exBaseDir();
+    const ink = await apiInkwell().catch(() => '');
+    return [...new Set([here, ink].filter(Boolean))];
+  }
+
+  /** `:open <arg>` — `~` and absolute pass through; relative is tried at
+   *  each exBases() root (first that exists wins; the first is opened
+   *  anyway so the failure lands in the status bar). */
+  private openExPath(arg: string): void {
+    void (async () => {
+      const a = await this.expandHome(arg);
+      if (a.startsWith('/')) {
+        void this.openByPath(a);
+        return;
+      }
+      const bases = await this.exBases();
+      for (const b of bases) {
+        const p = `${b}/${a}`;
+        const r = await fetch(`${apiUrl('stat')}?path=${encodeURIComponent(p)}`).catch(() => null);
+        if (r?.ok) {
+          void this.openByPath(p);
+          return;
+        }
+      }
+      void this.openByPath(`${bases[0] ?? ''}/${a}`);
+    })();
+  }
+
+  /** Tab completion for `:open <arg>`: ls every base's arg-dir, merge,
+   *  prefix-filter, insert the longest common prefix (dirs come back with
+   *  a trailing / so a second Tab descends). */
+  private async completeExPath(arg: string): Promise<string | null> {
+    const a = await this.expandHome(arg);
+    const cut = a.lastIndexOf('/');
+    const typedDir = a.slice(0, cut + 1);
+    const part = a.slice(cut + 1);
+    const dirs = a.startsWith('/') ? [typedDir] : (await this.exBases()).map((b) => `${b}/${typedDir}`);
+    const names = new Set<string>();
+    for (const dir of dirs) {
+      try {
+        const r = await fetch(`${apiUrl('ls')}?path=${encodeURIComponent(dir)}`);
+        if (!r.ok) continue;
+        const j = (await r.json()) as { dirs: string[]; files: { name: string }[] };
+        for (const d of j.dirs) names.add(`${d}/`);
+        for (const f of j.files) names.add(f.name);
+      } catch {
+        /* an unreadable base just contributes nothing */
+      }
+    }
+    const hits = [...names].filter((n) => n.startsWith(part)).sort();
+    if (hits.length === 0) return null;
+    let cp = hits[0];
+    for (const h of hits) while (cp && !h.startsWith(cp)) cp = cp.slice(0, -1);
+    return `${typedDir}${cp}`;
   }
 
   /** Open a server-side file by absolute path and watch it for changes.

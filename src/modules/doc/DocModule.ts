@@ -52,6 +52,10 @@ export interface DocModuleDeps {
   tabHost: HTMLElement;
   /** open any server file in its own editor (figure click → SVG editor) */
   openPath: (path: string) => void;
+  /** `:open <arg>` from the ex line (App resolves relative paths + opens) */
+  openEx?: (arg: string) => void;
+  /** Tab completion for the `:open` arg */
+  completeEx?: (arg: string) => Promise<string | null>;
   /** last tab closed — leave doc mode */
   onEmpty?: () => void;
 }
@@ -258,9 +262,17 @@ export class DocModule {
     bar.append(this.dirtyMark);
     this.editor = new CodeEditor(
       () => this.onEdit(),
-      () => void this.save(),
+      () => this.save(),
       (m) => this.deps.onMode(m),
     );
+    // `:q` closes this doc's tab — the same handler the tab's ✕ runs,
+    // so its save-first behavior (and last-tab exit) comes along
+    this.editor.onQuit = () => {
+      const t = this.openDocs.find((d) => d.link === this.link);
+      if (t) void this.closeTab(t);
+    };
+    this.editor.onOpen = (arg) => this.deps.openEx?.(arg);
+    this.editor.onComplete = (arg) => this.deps.completeEx?.(arg) ?? Promise.resolve(null);
     this.editor.setAssistant(async (action, text) => {
       const r = await fetch(apiUrl('ask'), {
         method: 'POST',
@@ -819,6 +831,7 @@ style: slides
 stylesheet: ${safe}.style
 csl: nature.csl
 bibliography: ../refs/library.bib
+# title-case: off   # keep your own capitalization in slide titles
 ---
 
 # ${safe.replace(/[_-]/g, ' ')}
@@ -862,7 +875,7 @@ time (relative to this doc; never edited on disk).
       // the house rule: a new md gets its .style companion (never clobbering
       // one that is already there — same-name recreate keeps the old rules)
       if (!(await apiExists(stylePath))) {
-        await apiWriteFile(stylePath, styleTemplate(safe));
+        await apiWriteFile(stylePath, styleTemplate(safe, kind));
       }
       const r = await fetch(`${apiUrl('file')}?path=${encodeURIComponent(path)}`, { method: 'POST', body: template });
       if (!r.ok) {

@@ -45,7 +45,96 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
-import { getCM, vim } from '@replit/codemirror-vim';
+import { getCM, Vim, vim } from '@replit/codemirror-vim';
+
+/**
+ * `:w`/`:q` on vim's ex line know no files or windows — the host defines
+ * them (the library ships defineEx for exactly this). Each editor binds
+ * its save/close under the CM5 wrapper the ex function receives; Ctrl+S
+ * (the Mod-s keymap) runs the same save path, and the host's status line
+ * is the "written" report. Hosts outside this class (StylePane) call
+ * registerExHost too — defineEx is global to the vim engine, the maps
+ * decide which pane answers.
+ */
+const exWriters = new WeakMap<object, () => void | Promise<void>>();
+const exQuitters = new WeakMap<object, () => void>();
+const exOpeners = new WeakMap<object, (arg: string) => void>();
+let exDefined = false;
+export function registerExHost(
+  cm: object | undefined,
+  save: () => void | Promise<void>,
+  quit?: () => void,
+  open?: (arg: string) => void,
+): void {
+  if (!cm) return;
+  if (!exDefined) {
+    exDefined = true;
+    const vimGlobal = Vim as unknown as {
+      defineEx?: (name: string, prefix: string, fn: (cm: unknown, params: unknown) => void) => void;
+    };
+    vimGlobal.defineEx?.('write', 'w', (c) => void exWriters.get(c as object)?.());
+    vimGlobal.defineEx?.('quit', 'q', (c) => exQuitters.get(c as object)?.());
+    // `:wq` awaits the write before closing — the close paths check dirty
+    // state, and a still-in-flight save would trip their confirm prompt
+    vimGlobal.defineEx?.('wq', 'wq', (c) => {
+      void (async () => {
+        try {
+          await exWriters.get(c as object)?.();
+        } catch {
+          /* save() reports; closing anyway matches ✕ behavior */
+        }
+        exQuitters.get(c as object)?.();
+      })();
+    });
+    // `:open <path>` — arg resolution (relative to the open file's folder)
+    // is the App's business; the ex line just hands the typed text over.
+    // Registered under both keys: the engine's matcher only knows exact
+    // registered names, so the vim abbreviation `:o` needs its own entry.
+    const openFn = (c: unknown, params: unknown) => {
+      const arg = (params as { argString?: string } | undefined)?.argString?.trim() ?? '';
+      if (arg) exOpeners.get(c as object)?.(arg);
+    };
+    vimGlobal.defineEx?.('open', 'open', openFn);
+    vimGlobal.defineEx?.('open', 'o', openFn);
+  }
+  exWriters.set(cm, save);
+  if (quit) exQuitters.set(cm, quit);
+  if (open) exOpeners.set(cm, open);
+}
+
+/**
+ * Tab on vim's ex line: the engine leaves it unclaimed, so we complete the
+ * command word and `:open <path>` args (the prompt input is a child of
+ * `element`; capture phase runs before the prompt's own handler). Shared
+ * by CodeEditor and StylePane.
+ */
+export function attachExTab(
+  element: HTMLElement,
+  complete: () => ((arg: string) => Promise<string | null>) | null,
+): void {
+  element.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Tab' || e.shiftKey) return;
+      const inp = e.target as HTMLElement | null;
+      if (!(inp instanceof HTMLInputElement) || !element.contains(inp)) return;
+      e.preventDefault();
+      const typed = inp.value;
+      // `:o` is vim's abbreviation — complete it the same way
+      const m = /^o(?:pen)?\s+(.*)$/i.exec(typed);
+      void (async () => {
+        if (!m) {
+          const hit = ['w', 'q', 'wq', 'open'].filter((w) => w.startsWith(typed));
+          if (hit.length === 1) inp.value = hit[0];
+          return;
+        }
+        const done = await complete()?.(m[1]);
+        if (done) inp.value = `open ${done}`;
+      })();
+    },
+    true,
+  );
+}
 
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.45em', fontWeight: '700', color: 'var(--fg-bright)' },
@@ -63,7 +152,7 @@ const mdHighlight = HighlightStyle.define([
 const darkTheme = EditorView.theme({
   '&': { color: 'var(--chrome-fg)', backgroundColor: 'transparent', height: '100%' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-content': { caretColor: 'var(--fg-bright)', fontFamily: 'ui-monospace, monospace', fontSize: '13px' },
+  '.cm-content': { caretColor: 'var(--fg-bright)', fontFamily: 'ui-monospace, monospace', fontSize: '14px' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--fg-bright)' },
   '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--fg-dim)', border: 'none' },
   '.cm-activeLine': { backgroundColor: 'var(--hover-soft)' },
@@ -397,9 +486,20 @@ export class CodeEditor {
   /** Fired on doc changes and cursor moves (L4 reveal-in-stylesheet). */
   onCursor: (() => void) | null = null;
 
+  /** `:q` — what "close this pane's file" means is the host's business
+   *  (doc editor: close the tab; unset: `:q` does nothing). */
+  onQuit: (() => void) | null = null;
+
+  /** `:open <path>` — App resolves the arg (relative to the open file) and opens. */
+  onOpen: ((arg: string) => void) | null = null;
+
+  /** Tab completion for the `:open` arg; resolves to the completed arg or null. */
+  onComplete: ((arg: string) => Promise<string | null>) | null = null;
+
   constructor(
     private onChange: () => void,
-    private onSave?: () => void,
+    /** may return a promise — `:wq` awaits it before closing */
+    private onSave?: () => void | Promise<void>,
     private onMode?: (mode: 'NORMAL' | 'INSERT' | 'VISUAL') => void,
   ) {
     this.element = document.createElement('div');
@@ -506,7 +606,16 @@ export class CodeEditor {
             ) {
               setTimeout(() => startCompletion(this.view), 0);
             }
-            const vimState = getCM(u.view)?.state?.vim as
+            const cm5 = getCM(u.view);
+            if (cm5) {
+              registerExHost(
+                cm5 as unknown as object,
+                () => this.onSave?.(),
+                () => this.onQuit?.(),
+                (arg) => this.onOpen?.(arg),
+              );
+            }
+            const vimState = cm5?.state?.vim as
               | { insertMode?: boolean; visualMode?: boolean }
               | undefined;
             if (vimState && this.onMode) {
@@ -516,6 +625,15 @@ export class CodeEditor {
         ],
       }),
     });
+    // `:w`/`:q`/`:open` from the first moment the editor exists (the
+    // updateListener re-registers in case the CM wrapper attaches late)
+    registerExHost(
+      getCM(this.view) as unknown as object | undefined,
+      () => this.onSave?.(),
+      () => this.onQuit?.(),
+      (arg) => this.onOpen?.(arg),
+    );
+    attachExTab(this.element, () => this.onComplete);
   }
 
   get value(): string {
